@@ -1,0 +1,12 @@
+node_modules/
+.env
+.env.local
+.env.*.local
+!.env.example
+dist/
+.wrangler/
+/freebuff-sites-build/
+data/
+shots/
+*.log
+aster-deploy.zip
