@@ -3,7 +3,7 @@
 // The Stream tab. Uses $, esc, api, openModal and state from app.js.
 
 const STREAM_RECENT = 'aster-stream-recent';
-const stream = { home: null, query: '', results: null, error: '', slide: 0, items: new Map() };
+const stream = { home: null, query: '', results: null, error: '', slide: 0, items: new Map(), films: [] };
 
 // Public-domain and Creative Commons films, played by the Internet Archive.
 const FREE_FILMS = [
@@ -31,6 +31,30 @@ function freePlay(id) {
   openModal(`<div class="modal wide" role="dialog" aria-modal="true" aria-label="${esc(film[1])}">
     <div class="modal-head"><h3>${esc(film[1])}</h3><button class="btn btn-sm btn-ghost" data-stream-close>Close</button></div>
     <div class="modal-body"><iframe class="stream-player" src="https://archive.org/embed/${id}" title="${esc(film[1])}" allow="fullscreen" allowfullscreen></iframe></div>
+  </div>`);
+}
+
+// Results from the files in sources/.
+function filmRow() {
+  if (!stream.films.length) return '';
+  return `<section class="stream-section"><h3>Watch here</h3><div class="stream-grid">${stream.films
+    .map(
+      (film, i) => `<button class="stream-card" data-film="${i}">
+      <span class="stream-art" style="background-image:url('${esc(encodeURI(film.image || '').replaceAll("'", '%27'))}')"></span>
+      <span class="stream-name">${esc(film.title)}</span>
+      <span class="stream-meta">${esc([film.year, film.source].filter(Boolean).join(' · '))}</span>
+    </button>`
+    )
+    .join('')}</div></section>`;
+}
+
+function filmPlay(film) {
+  const player = film.video
+    ? `<video class="stream-player" src="${esc(film.video)}" controls autoplay></video>`
+    : `<iframe class="stream-player" src="${esc(film.embed)}" title="${esc(film.title)}" allow="fullscreen" allowfullscreen></iframe>`;
+  openModal(`<div class="modal wide" role="dialog" aria-modal="true" aria-label="${esc(film.title)}">
+    <div class="modal-head"><h3>${esc(film.title)}</h3><button class="btn btn-sm btn-ghost" data-stream-close>Close</button></div>
+    <div class="modal-body">${player}</div>
   </div>`);
 }
 
@@ -80,11 +104,11 @@ function streamHero() {
 function streamBody() {
   const body = $('#stream-body');
   if (!body) return;
-  if (stream.error) body.innerHTML = `<div class="music-note">${esc(stream.error)}</div>${freeRow()}`;
+  if (stream.error) body.innerHTML = `<div class="music-note">${esc(stream.error)}</div>${filmRow()}${freeRow()}`;
   else if (stream.results) {
-    body.innerHTML = stream.results.length
-      ? streamRow(`Results for “${stream.query}”`, stream.results, true)
-      : '<div class="empty">No titles found.</div>';
+    body.innerHTML =
+      filmRow() + streamRow(`Results for “${stream.query}”`, stream.results, true) ||
+      '<div class="empty">No titles found.</div>';
   } else if (!stream.home) body.innerHTML = '<div class="empty">Loading titles…</div>';
   else {
     body.innerHTML =
@@ -100,7 +124,17 @@ async function streamLoad() {
   const query = stream.query;
   stream.error = '';
   stream.results = null;
+  stream.films = [];
   streamBody();
+  if (query) {
+    api(`/stream/sources/search?q=${encodeURIComponent(query)}`)
+      .then((data) => {
+        if (query !== stream.query) return;
+        stream.films = data.results;
+        streamBody();
+      })
+      .catch(() => {});
+  }
   try {
     if (query) {
       const data = await api(`/stream/search?q=${encodeURIComponent(query)}`);
@@ -155,6 +189,10 @@ async function streamOpen(item) {
     inner = data.groups.length
       ? data.groups.map(([label, names]) => `<p><b>${esc(label)}:</b> ${names.map(esc).join(', ')}</p>`).join('')
       : `<p>No services listed for ${esc(data.region)}.</p>`;
+    // {title} in a provider link becomes the name of this movie or show.
+    inner += data.providers
+      .map((p) => `<p><a class="btn" href="${esc(p.url.replaceAll('{title}', encodeURIComponent(item.name)))}" target="_blank" rel="noopener noreferrer">Watch on ${esc(p.name)}</a></p>`)
+      .join('');
     if (data.link.startsWith('https://')) {
       inner += `<p><a class="btn btn-primary" href="${esc(data.link)}" target="_blank" rel="noopener noreferrer">Open watch options</a></p>`;
     }
@@ -169,6 +207,8 @@ document.addEventListener('click', (event) => {
   if (event.target.closest('[data-stream-close]')) return closeModal();
   const free = event.target.closest('[data-free]');
   if (free) return freePlay(free.dataset.free);
+  const film = event.target.closest('[data-film]');
+  if (film) return filmPlay(stream.films[Number(film.dataset.film)]);
   const slide = event.target.closest('[data-stream-slide]');
   if (slide) {
     stream.slide = Number(slide.dataset.streamSlide);

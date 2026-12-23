@@ -2,6 +2,8 @@
 // Data comes from TMDB; availability comes from JustWatch through TMDB.
 // The key stays on the server.
 
+const searchSources = require('./sources');
+
 const API = 'https://api.themoviedb.org/3';
 const IMG = 'https://image.tmdb.org/t/p/';
 const TTL = 1000 * 60 * 30;
@@ -45,7 +47,7 @@ function titleJson(item, type) {
 
 const usable = (item) => !item.adult && item.backdrop_path;
 
-module.exports = function streamRoutes(app, requireAuth) {
+module.exports = function streamRoutes(app, requireAuth, listProviders) {
   const route = (path, handler) =>
     app.get(path, requireAuth, async (req, res) => {
       if (!process.env.TMDB_API_KEY) return res.status(503).json({ error: NO_KEY });
@@ -56,6 +58,12 @@ module.exports = function streamRoutes(app, requireAuth) {
         res.status(502).json({ error: 'The movie database did not answer. Try again.' });
       }
     });
+
+  // Films that play on the site. Needs no TMDB key. Keep above /:type/:id.
+  app.get('/api/stream/sources/search', requireAuth, async (req, res) => {
+    const query = String(req.query.q || '').trim().slice(0, 100);
+    res.json({ results: query ? await searchSources(query) : [] });
+  });
 
   route('/api/stream/home', async (req, res) => {
     const [movies, shows] = await Promise.all([tmdb('/trending/movie/week'), tmdb('/trending/tv/week')]);
@@ -87,6 +95,7 @@ module.exports = function streamRoutes(app, requireAuth) {
     res.json({
       region,
       link: local.link || '',
+      providers: listProviders(),
       groups: [
         ['Subscription', names(local.flatrate)],
         ['Free', names([...(local.free || []), ...(local.ads || [])])],
