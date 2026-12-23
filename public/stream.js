@@ -155,6 +155,10 @@ async function streamOpen(item) {
     inner = data.groups.length
       ? data.groups.map(([label, names]) => `<p><b>${esc(label)}:</b> ${names.map(esc).join(', ')}</p>`).join('')
       : `<p>No services listed for ${esc(data.region)}.</p>`;
+    // {title} in a provider link becomes the name of this movie or show.
+    inner += data.providers
+      .map((p) => `<p><a class="btn" href="${esc(p.url.replaceAll('{title}', encodeURIComponent(item.name)))}" target="_blank" rel="noopener noreferrer">Watch on ${esc(p.name)}</a></p>`)
+      .join('');
     if (data.link.startsWith('https://')) {
       inner += `<p><a class="btn btn-primary" href="${esc(data.link)}" target="_blank" rel="noopener noreferrer">Open watch options</a></p>`;
     }

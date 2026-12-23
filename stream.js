@@ -45,7 +45,7 @@ function titleJson(item, type) {
 
 const usable = (item) => !item.adult && item.backdrop_path;
 
-module.exports = function streamRoutes(app, requireAuth) {
+module.exports = function streamRoutes(app, requireAuth, listProviders) {
   const route = (path, handler) =>
     app.get(path, requireAuth, async (req, res) => {
       if (!process.env.TMDB_API_KEY) return res.status(503).json({ error: NO_KEY });
@@ -87,6 +87,7 @@ module.exports = function streamRoutes(app, requireAuth) {
     res.json({
       region,
       link: local.link || '',
+      providers: listProviders(),
       groups: [
         ['Subscription', names(local.flatrate)],
         ['Free', names([...(local.free || []), ...(local.ads || [])])],

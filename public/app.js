@@ -4082,6 +4082,7 @@ function renderModeration() {
     ['audit', 'Audit log', canCreate() || state.user.role === 'allseeingeye'],
     ['broadcast', 'Broadcast', canCreate()],
     ['signups', 'Sign-up requests', canApproveSignups()],
+    ['providers', 'Movie providers', state.user.role === 'creator'],
     ['shards', 'Shards', state.user.role === 'creator' || state.user.role === 'allseeingeye'],
   ].filter((tab) => tab[2]);
 
@@ -4145,6 +4146,10 @@ async function loadModTab() {
       state.shardsData = data;
       box.innerHTML = shardsHtml(data, '');
       attachShardsSearch();
+    } else if (state.modTab === 'providers') {
+      const data = await api('/mod/providers');
+      box.innerHTML = providersHtml(data.providers);
+      attachProviders();
     }
   } catch (error) {
     box.innerHTML = `<div class="empty"><strong>Could not load this tab</strong><span>${esc(error.message)}</span></div>`;
@@ -4435,6 +4440,57 @@ function attachShardsSearch() {
     if (usersList) usersList.innerHTML = shardsUsersHtml(filteredUsers);
     if (grantsList) grantsList.innerHTML = shardsGrantsHtml(filteredGrants);
   });
+}
+
+function providersHtml(providers) {
+  return `<div class="broadcast-box">
+      <div class="eyebrow">Add a movie provider</div>
+      <p class="tiny muted" style="margin:0">It shows as a button on every title in Stream. Put {title} in the link where the movie name should go.</p>
+      <form id="provider-form">
+        <input class="input" name="provider" maxlength="40" placeholder="Name, e.g. Internet Archive" aria-label="Provider name" required>
+        <input class="input" name="url" type="url" maxlength="300" placeholder="https://archive.org/search?query={title}" aria-label="Provider link" style="margin-top:8px" required>
+        <div class="banner-line" style="margin-top:10px">
+          <span class="tiny faint">Up to 20 providers.</span>
+          <button class="btn btn-gold btn-sm" type="submit">Add provider</button>
+        </div>
+      </form>
+    </div>
+    <div class="mod-list" style="margin-top:14px">
+      ${
+        providers.length
+          ? providers
+              .map(
+                (p) => `<div class="member-row">
+          <div style="min-width:0;overflow-wrap:anywhere"><div class="name">${esc(p.name)}</div><div class="sub">${esc(p.url)}</div></div>
+          <button class="btn btn-sm btn-danger" data-remove-provider="${p.id}">Remove</button>
+        </div>`
+              )
+              .join('')
+          : '<div class="empty">No providers yet.</div>'
+      }
+    </div>`;
+}
+
+function attachProviders() {
+  const save = async (path, options) => {
+    try {
+      const data = await api(path, options);
+      const box = $('#mod-content');
+      if (!box || state.modTab !== 'providers') return;
+      box.innerHTML = providersHtml(data.providers);
+      attachProviders();
+    } catch (error) {
+      toast(error.message, 'error');
+    }
+  };
+  $('#provider-form').addEventListener('submit', (event) => {
+    event.preventDefault();
+    const { provider, url } = event.target.elements;
+    save('/mod/providers', { method: 'POST', body: { name: provider.value, url: url.value } });
+  });
+  document.querySelectorAll('[data-remove-provider]').forEach((button) =>
+    button.addEventListener('click', () => save(`/mod/providers/${button.dataset.removeProvider}`, { method: 'DELETE' }))
+  );
 }
 
 function broadcastHtml() {

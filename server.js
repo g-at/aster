@@ -2688,6 +2688,34 @@ app.delete('/api/mod/broadcast/:id', requireRank('creator'), (req, res) => {
   res.json({ ok: true, id, announcement: latestAnnouncement() });
 });
 
+// Movie providers: links a Creator adds. They show on every Stream title.
+const listMovieProviders = () => db.prepare('SELECT id, name, url FROM movie_providers ORDER BY id').all();
+
+app.get('/api/mod/providers', requireRank('creator'), (req, res) => {
+  res.json({ providers: listMovieProviders() });
+});
+
+app.post('/api/mod/providers', requireRank('creator'), (req, res) => {
+  const name = String((req.body || {}).name || '').trim();
+  const url = String((req.body || {}).url || '').trim();
+  if (!name || name.length > 40) return res.status(400).json({ error: 'Give the provider a name of up to 40 characters.' });
+  if (url.length > 300 || !url.startsWith('https://') || !URL.canParse(url)) {
+    return res.status(400).json({ error: 'The link must be a full https:// address of up to 300 characters.' });
+  }
+  if (listMovieProviders().length >= 20) return res.status(400).json({ error: 'You can have at most 20 providers.' });
+  db.prepare('INSERT INTO movie_providers (name, url, created_at) VALUES (?, ?, ?)').run(name, url, Date.now());
+  audit(req.user, 'provider.add', null, `${name}: ${url}`.slice(0, 160));
+  res.status(201).json({ providers: listMovieProviders() });
+});
+
+app.delete('/api/mod/providers/:id', requireRank('creator'), (req, res) => {
+  const row = db.prepare('SELECT * FROM movie_providers WHERE id = ?').get(Number(req.params.id) || 0);
+  if (!row) return res.status(404).json({ error: 'That provider is gone.' });
+  db.prepare('DELETE FROM movie_providers WHERE id = ?').run(row.id);
+  audit(req.user, 'provider.remove', null, row.name);
+  res.json({ providers: listMovieProviders() });
+});
+
 // ---------------------------------------------------------------------------
 // AI — assistant chat and the character forge
 // The key stays on the server. The browser only talks to these routes.
@@ -3119,7 +3147,7 @@ app.delete('/api/characters/:id', requireAuth, (req, res) => {
   res.json({ ok: true, id: row.id });
 });
 
-require('./stream')(app, requireAuth);
+require('./stream')(app, requireAuth, listMovieProviders);
 
 // ---------------------------------------------------------------------------
 // errors
