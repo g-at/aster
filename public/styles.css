@@ -4599,23 +4599,3 @@ body.has-music .chat-layout {
     display: none;
   }
 }
-
-/* stream */
-.stream-hero { position: relative; min-height: 300px; display: flex; align-items: center; padding: 28px; border: 1px solid var(--line); border-radius: 18px; background-size: cover; background-position: center; }
-.stream-hero-text { max-width: 440px; }
-.stream-hero-text h2 { margin: 6px 0 10px; font-size: 32px; }
-.stream-hero-text p { color: var(--muted); margin: 0 0 16px; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
-.stream-dots { position: absolute; right: 20px; bottom: 16px; display: flex; gap: 6px; }
-.stream-dots button { width: 8px; height: 8px; padding: 0; border: 0; border-radius: 8px; background: var(--muted); cursor: pointer; }
-.stream-dots button.active { width: 22px; background: var(--accent); }
-.stream-section { margin-top: 24px; }
-.stream-section h3 { margin: 0 0 12px; }
-.stream-row { display: grid; grid-auto-flow: column; grid-auto-columns: 220px; gap: 14px; overflow-x: auto; padding-bottom: 8px; }
-.stream-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 14px; }
-.stream-card { display: flex; flex-direction: column; gap: 4px; min-width: 0; padding: 0; border: 0; background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
-.stream-art { position: relative; display: block; aspect-ratio: 16 / 9; border: 1px solid var(--line); border-radius: 12px; background-size: cover; background-position: center; }
-.stream-rating { position: absolute; top: 6px; left: 6px; padding: 2px 6px; border-radius: 6px; background: rgba(6, 7, 15, 0.8); font-size: 12px; }
-.stream-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.stream-meta, .stream-credit { color: var(--muted); font-size: 12px; }
-.stream-credit { margin-top: 24px; }
-.stream-player { display: block; width: 100%; aspect-ratio: 16 / 9; border: 0; border-radius: 10px; background: #000; }
