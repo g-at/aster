@@ -516,7 +516,7 @@ function renderAuth(mode = state.authMode, error = '') {
             }
             <div class="field">
               <label for="auth-login">${isRegister ? 'Username' : 'Email or username'}</label>
-              <input class="input" id="auth-login" name="login" required ${isRegister ? 'minlength="3" maxlength="40"' : ''} autocomplete="username" placeholder="${isRegister ? '3-40 characters' : 'you@example.com or your username'}" />
+              <input class="input" id="auth-login" name="login" required ${isRegister ? 'minlength="3" maxlength="70"' : ''} autocomplete="username" placeholder="${isRegister ? '3-70 characters' : 'you@example.com or your username'}" />
             </div>
             <div class="field">
               <label for="auth-password">Password</label>
@@ -4220,7 +4220,7 @@ function memberRowHtml(user, me) {
   // Creators can give a new username to anyone below them.
   const usernameTools = user.canRename
     ? `<span class="creator-tools">
-        <input class="input input-sm" type="text" maxlength="40" placeholder="New username" data-username-input data-id="${user.id}" aria-label="New username for @${esc(user.username)}" />
+        <input class="input input-sm" type="text" maxlength="70" placeholder="New username" data-username-input data-id="${user.id}" aria-label="New username for @${esc(user.username)}" />
         <button class="btn btn-sm" data-action="set-username" data-id="${user.id}">Save name</button>
       </span>`
     : '';

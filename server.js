@@ -315,8 +315,8 @@ app.post('/api/auth/register', (req, res) => {
     return res.status(400).json({ error: 'Enter a valid email address.' });
   }
   const usernameLength = Array.from(username).length;
-  if (usernameLength < 3 || usernameLength > 40 || /[\u0000-\u001f\u007f]/.test(username)) {
-    return res.status(400).json({ error: 'Username must be 3-40 characters.' });
+  if (usernameLength < 3 || usernameLength > 70 || /[\u0000-\u001f\u007f]/.test(username)) {
+    return res.status(400).json({ error: 'Username must be 3-70 characters.' });
   }
   if (password.length < 8) {
     return res.status(400).json({ error: 'Password must be at least 8 characters.' });
@@ -2409,8 +2409,8 @@ app.post('/api/mod/users/:id/username', requireRank('cocreator'), (req, res) => 
   if (typeof raw !== 'string') return res.status(400).json({ error: 'Send a username as text.' });
   const username = raw.normalize('NFC').replace(/\s+/g, ' ').trim();
   const length = Array.from(username).length;
-  if (length < 3 || length > 40 || /[\u0000-\u001f\u007f]/.test(username)) {
-    return res.status(400).json({ error: 'Username must be 3-40 characters.' });
+  if (length < 3 || length > 70 || /[\u0000-\u001f\u007f]/.test(username)) {
+    return res.status(400).json({ error: 'Username must be 3-70 characters.' });
   }
   if (username === target.username) {
     return res.status(400).json({ error: 'That is already the username.' });
