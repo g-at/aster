@@ -3119,6 +3119,8 @@ app.delete('/api/characters/:id', requireAuth, (req, res) => {
   res.json({ ok: true, id: row.id });
 });
 
+require('./stream')(app, requireAuth);
+
 // ---------------------------------------------------------------------------
 // errors
 // ---------------------------------------------------------------------------

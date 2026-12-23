@@ -682,6 +682,7 @@ function renderShell() {
           ${navButton('chat', '❝', 'Chat', state.dmUnread.total)}
           ${navButton('ai', '❖', 'AI')}
           ${navButton('music', '♫', 'Music')}
+          ${navButton('stream', '▶', 'Stream')}
           ${navButton('casino', '◈', 'Casino')}
           ${navButton('shop', '✦', 'Shop')}
           ${navButton('profile', '☺', 'Profile')}
@@ -783,6 +784,7 @@ function renderView() {
   else if (state.view === 'profile') renderProfile();
   else if (state.view === 'ai') renderAi();
   else if (state.view === 'music') renderMusic();
+  else if (state.view === 'stream') renderStream();
   else if (state.view === 'moderation') renderModeration();
   else if (state.view === 'member') renderMember();
   sendPresence();
@@ -1175,6 +1177,7 @@ function activityNow() {
     return `in #${state.channel}`;
   }
   if (state.view === 'ai') return 'in the AI chat';
+  if (state.view === 'stream') return 'browsing movies';
   if (state.view === 'music') return state.music.playing && state.music.current ? `listening to ${state.music.current.title}` : 'choosing music';
   if (state.view === 'casino') return `in the casino, at ${casinoGameLabel()}`;
   if (state.view === 'shop') return 'opening banner packs';
