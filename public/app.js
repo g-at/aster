@@ -516,7 +516,7 @@ function renderAuth(mode = state.authMode, error = '') {
             }
             <div class="field">
               <label for="auth-login">${isRegister ? 'Username' : 'Email or username'}</label>
-              <input class="input" id="auth-login" name="login" required ${isRegister ? 'minlength="3" maxlength="40"' : ''} autocomplete="username" placeholder="${isRegister ? '3-40 characters' : 'you@example.com or your username'}" />
+              <input class="input" id="auth-login" name="login" required ${isRegister ? 'minlength="3" maxlength="70"' : ''} autocomplete="username" placeholder="${isRegister ? '3-70 characters' : 'you@example.com or your username'}" />
             </div>
             <div class="field">
               <label for="auth-password">Password</label>
@@ -682,6 +682,7 @@ function renderShell() {
           ${navButton('chat', '❝', 'Chat', state.dmUnread.total)}
           ${navButton('ai', '❖', 'AI')}
           ${navButton('music', '♫', 'Music')}
+          ${navButton('stream', '▶', 'Stream')}
           ${navButton('casino', '◈', 'Casino')}
           ${navButton('shop', '✦', 'Shop')}
           ${navButton('profile', '☺', 'Profile')}
@@ -783,6 +784,7 @@ function renderView() {
   else if (state.view === 'profile') renderProfile();
   else if (state.view === 'ai') renderAi();
   else if (state.view === 'music') renderMusic();
+  else if (state.view === 'stream') renderStream();
   else if (state.view === 'moderation') renderModeration();
   else if (state.view === 'member') renderMember();
   sendPresence();
@@ -1175,6 +1177,7 @@ function activityNow() {
     return `in #${state.channel}`;
   }
   if (state.view === 'ai') return 'in the AI chat';
+  if (state.view === 'stream') return 'browsing movies';
   if (state.view === 'music') return state.music.playing && state.music.current ? `listening to ${state.music.current.title}` : 'choosing music';
   if (state.view === 'casino') return `in the casino, at ${casinoGameLabel()}`;
   if (state.view === 'shop') return 'opening banner packs';
@@ -4217,7 +4220,7 @@ function memberRowHtml(user, me) {
   // Creators can give a new username to anyone below them.
   const usernameTools = user.canRename
     ? `<span class="creator-tools">
-        <input class="input input-sm" type="text" maxlength="40" placeholder="New username" data-username-input data-id="${user.id}" aria-label="New username for @${esc(user.username)}" />
+        <input class="input input-sm" type="text" maxlength="70" placeholder="New username" data-username-input data-id="${user.id}" aria-label="New username for @${esc(user.username)}" />
         <button class="btn btn-sm" data-action="set-username" data-id="${user.id}">Save name</button>
       </span>`
     : '';
