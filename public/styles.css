@@ -4618,3 +4618,4 @@ body.has-music .chat-layout {
 .stream-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .stream-meta, .stream-credit { color: var(--muted); font-size: 12px; }
 .stream-credit { margin-top: 24px; }
+.stream-player { display: block; width: 100%; aspect-ratio: 16 / 9; border: 0; border-radius: 10px; background: #000; }

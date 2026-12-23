@@ -5,6 +5,35 @@
 const STREAM_RECENT = 'aster-stream-recent';
 const stream = { home: null, query: '', results: null, error: '', slide: 0, items: new Map() };
 
+// Public-domain and Creative Commons films, played by the Internet Archive.
+const FREE_FILMS = [
+  ['his_girl_friday', 'His Girl Friday', '1940 · Public domain'],
+  ['house_on_haunted_hill_ipod', 'House on Haunted Hill', '1959 · Public domain'],
+  ['TheLittleShopOfHorrors', 'The Little Shop of Horrors', '1960 · Public domain'],
+  ['TheGeneral', 'The General', '1926 · Public domain'],
+  ['BigBuckBunny_124', 'Big Buck Bunny', '2008 · CC BY, Blender Foundation'],
+  ['Sintel', 'Sintel', '2010 · CC BY, Blender Foundation'],
+];
+
+function freeRow() {
+  return `<section class="stream-section"><h3>Watch free</h3><div class="stream-row">${FREE_FILMS.map(
+    ([id, name, meta]) => `<button class="stream-card" data-free="${id}">
+      <span class="stream-art" style="background-image:url('https://archive.org/services/img/${id}')"></span>
+      <span class="stream-name">${esc(name)}</span>
+      <span class="stream-meta">${esc(meta)}</span>
+    </button>`
+  ).join('')}</div></section>`;
+}
+
+function freePlay(id) {
+  const film = FREE_FILMS.find((f) => f[0] === id);
+  if (!film) return;
+  openModal(`<div class="modal wide" role="dialog" aria-modal="true" aria-label="${esc(film[1])}">
+    <div class="modal-head"><h3>${esc(film[1])}</h3><button class="btn btn-sm btn-ghost" data-stream-close>Close</button></div>
+    <div class="modal-body"><iframe class="stream-player" src="https://archive.org/embed/${id}" title="${esc(film[1])}" allow="fullscreen" allowfullscreen></iframe></div>
+  </div>`);
+}
+
 function streamRecent() {
   try {
     return JSON.parse(localStorage.getItem(STREAM_RECENT)) || [];
@@ -51,7 +80,7 @@ function streamHero() {
 function streamBody() {
   const body = $('#stream-body');
   if (!body) return;
-  if (stream.error) body.innerHTML = `<div class="music-note">${esc(stream.error)}</div>`;
+  if (stream.error) body.innerHTML = `<div class="music-note">${esc(stream.error)}</div>${freeRow()}`;
   else if (stream.results) {
     body.innerHTML = stream.results.length
       ? streamRow(`Results for “${stream.query}”`, stream.results, true)
@@ -60,6 +89,7 @@ function streamBody() {
   else {
     body.innerHTML =
       streamHero() +
+      freeRow() +
       streamRow('Recently viewed', streamRecent()) +
       streamRow('Trending movies', stream.home.movies) +
       streamRow('Trending shows', stream.home.shows);
@@ -91,7 +121,7 @@ function renderStream() {
       <div>
         <div class="eyebrow">Stream</div>
         <h1>Movies and shows</h1>
-        <p>See which services carry a title.</p>
+        <p>Play free classics, or see which services carry a title.</p>
       </div>
     </div>
     <div class="scroll">
@@ -137,6 +167,8 @@ async function streamOpen(item) {
 
 document.addEventListener('click', (event) => {
   if (event.target.closest('[data-stream-close]')) return closeModal();
+  const free = event.target.closest('[data-free]');
+  if (free) return freePlay(free.dataset.free);
   const slide = event.target.closest('[data-stream-slide]');
   if (slide) {
     stream.slide = Number(slide.dataset.streamSlide);
