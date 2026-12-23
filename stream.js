@@ -2,6 +2,8 @@
 // Data comes from TMDB; availability comes from JustWatch through TMDB.
 // The key stays on the server.
 
+const searchSources = require('./sources');
+
 const API = 'https://api.themoviedb.org/3';
 const IMG = 'https://image.tmdb.org/t/p/';
 const TTL = 1000 * 60 * 30;
@@ -56,6 +58,12 @@ module.exports = function streamRoutes(app, requireAuth, listProviders) {
         res.status(502).json({ error: 'The movie database did not answer. Try again.' });
       }
     });
+
+  // Films that play on the site. Needs no TMDB key. Keep above /:type/:id.
+  app.get('/api/stream/sources/search', requireAuth, async (req, res) => {
+    const query = String(req.query.q || '').trim().slice(0, 100);
+    res.json({ results: query ? await searchSources(query) : [] });
+  });
 
   route('/api/stream/home', async (req, res) => {
     const [movies, shows] = await Promise.all([tmdb('/trending/movie/week'), tmdb('/trending/tv/week')]);
