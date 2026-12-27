@@ -636,6 +636,27 @@ db.exec(`
     UNIQUE(day, rank)
   );
 
+  CREATE TABLE IF NOT EXISTS dawsy_scores (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    day TEXT NOT NULL,
+    user_id INTEGER NOT NULL,
+    username TEXT NOT NULL,
+    score INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    UNIQUE(day, user_id)
+  );
+
+  CREATE INDEX IF NOT EXISTS idx_dawsy_scores_day ON dawsy_scores (day, score);
+
+  CREATE TABLE IF NOT EXISTS dawsy_prize_days (
+    day TEXT PRIMARY KEY,
+    user_id INTEGER,
+    username TEXT,
+    score INTEGER NOT NULL DEFAULT 0,
+    amount INTEGER NOT NULL DEFAULT 0,
+    paid_at INTEGER NOT NULL
+  );
+
   CREATE TABLE IF NOT EXISTS characters (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     user_id INTEGER NOT NULL,

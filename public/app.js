@@ -56,6 +56,9 @@ const state = {
   crash: null,
   crashTimer: null,
   blackjack: null,
+  dawsy: null,
+  dawsyBoard: null,
+  dawsyImg: null,
   aiTab: 'assistant',
   aiStatus: null,
   aiModel: '',
@@ -1453,11 +1456,14 @@ const CASINO_GAMES = [
   ['crash', 'Crash', '↗'],
   ['roulette', 'Roulette', '◎'],
   ['blackjack', 'Blackjack', '♠'],
+  ['dawsy', 'D.R', '♞'],
 ];
 
-const PLINKO_MULTIPLIERS = [10, 3, 1.6, 1.4, 1.1, 1, 0.5, 1, 1.1, 1.4, 1.6, 3, 10];
+const PLINKO_MULTIPLIERS = [9, 3, 1.6, 1.4, 1.1, 0.8, 0.5, 0.8, 1.1, 1.4, 1.6, 3, 9];
 const PLINKO_ROWS = 12;
 const CRASH_GROWTH = 1.07;
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 function renderCasino() {
   $('#view').innerHTML = `
@@ -1501,20 +1507,27 @@ function renderCasino() {
 function renderCasinoPanel() {
   const panel = $('#casino-panel');
   if (!panel) return;
+  stopDawsy();
   const game = state.casinoGame;
   panel.innerHTML =
-    game === 'plinko'
-      ? plinkoHtml()
-      : game === 'mines'
-        ? minesHtml()
-        : game === 'crash'
-          ? crashHtml()
-          : game === 'roulette'
-            ? rouletteHtml()
-            : game === 'blackjack'
-              ? blackjackHtml()
-              : classicHtml(game);
+    game === 'dawsy'
+      ? dawsyHtml()
+      : game === 'plinko'
+        ? plinkoHtml()
+        : game === 'mines'
+          ? minesHtml()
+          : game === 'crash'
+            ? crashHtml()
+            : game === 'roulette'
+              ? rouletteHtml()
+              : game === 'blackjack'
+                ? blackjackHtml()
+                : classicHtml(game);
   attachCasinoPanel();
+  if (game === 'dawsy') {
+    startDawsy();
+    loadDawsyBoard();
+  }
 }
 
 function wagerRowHtml() {
@@ -1529,7 +1542,8 @@ function classicHtml(game) {
   if (game === 'dice') {
     return `<form class="game-card" data-game="dice">
       <div class="game-title"><span class="art">◇</span>Dice</div>
-      <div class="game-odds">One roll from 1 to 100. Pays 1.98× on a win.</div>
+      <div class="game-odds">Pays 1.9× on a win.</div>
+      <div class="dice-stage"><div class="die" id="die-roll">?</div></div>
       <div class="choices">
         <button type="button" class="choice" data-choice="under" aria-pressed="true">Under 51</button>
         <button type="button" class="choice" data-choice="over" aria-pressed="false">Over 50</button>
@@ -1542,7 +1556,7 @@ function classicHtml(game) {
   if (game === 'slots') {
     return `<form class="game-card" data-game="slots">
       <div class="game-title"><span class="art">▣</span>Slots</div>
-      <div class="game-odds">Three of a kind pays 8×. Two of a kind pays 1.2×.</div>
+      <div class="game-odds">Three of a kind pays 6×. Two of a kind pays 1.2×.</div>
       <div class="slot-reels" id="slot-reels">
         <span class="reel">◈</span><span class="reel">★</span><span class="reel">♦</span>
       </div>
@@ -1553,7 +1567,10 @@ function classicHtml(game) {
   }
   return `<form class="game-card" data-game="coinflip">
     <div class="game-title"><span class="art">◉</span>Coinflip</div>
-    <div class="game-odds">Pick a side. 48% chance to win, pays 2×.</div>
+    <div class="game-odds">Pick a side. Pays 2×.</div>
+    <div class="coin-stage">
+      <div class="coin" id="coin-coin"><span class="coin-face">H</span><span class="coin-face coin-back">T</span></div>
+    </div>
     <div class="choices">
       <button type="button" class="choice" data-choice="heads" aria-pressed="true">Heads</button>
       <button type="button" class="choice" data-choice="tails" aria-pressed="false">Tails</button>
@@ -1579,7 +1596,7 @@ function plinkoPegs() {
 function plinkoHtml() {
   return `<form class="game-card" id="plinko-form">
     <div class="game-title"><span class="art">●</span>Plinko</div>
-    <div class="game-odds">Drop a ball through 12 rows. The middle pays 0.5×, the edges pay 10×.</div>
+    <div class="game-odds">The middle pays 0.5×. The edges pay 9×.</div>
     <div class="plinko-arena" id="plinko-arena">${plinkoPegs()}<span class="plinko-ball" id="plinko-ball"></span></div>
     <div class="plinko-board">
       ${PLINKO_MULTIPLIERS.map((value, index) => `<span class="plinko-slot" data-slot="${index}">${value}×</span>`).join('')}
@@ -1595,7 +1612,7 @@ function minesHtml() {
   if (!game) {
     return `<form class="game-card" id="mines-start">
       <div class="game-title"><span class="art">✸</span>Mines</div>
-      <div class="game-odds">Open tiles and avoid the mines. Cash out any time. More mines pay more.</div>
+      <div class="game-odds">Cash out any time. More mines pay more.</div>
       ${wagerRowHtml()}
       <label class="field"><span>Mines</span>
         <select class="input" name="mines">
@@ -1616,12 +1633,13 @@ function minesHtml() {
   const tiles = Array.from({ length: 25 }, (_, index) => {
     const open = revealed.includes(index);
     const showMine = done && mines.includes(index);
-    return `<button class="mine-tile ${open ? 'safe' : ''} ${showMine ? 'mine' : ''}" data-action="mines-tile" data-tile="${index}" ${open || done || state.casinoBusy ? 'disabled' : ''}>${showMine ? '✸' : open ? '◈' : ''}</button>`;
+    const just = !game.bust && index === game.lastTile;
+    return `<button class="mine-tile ${open ? 'safe' : ''} ${just ? 'just' : ''} ${showMine ? 'mine' : ''}" data-action="mines-tile" data-tile="${index}" ${open || done || state.casinoBusy ? 'disabled' : ''}>${showMine ? '✸' : open ? '◈' : ''}</button>`;
   }).join('');
 
   return `<div class="game-card">
     <div class="game-title"><span class="art">✸</span>Mines <span class="pill">${game.mineCount} mines · ${game.multiplier}×</span>${game.target ? `<span class="pill">Auto ${game.target}×</span>` : ''}</div>
-    <div class="mines-grid">${tiles}</div>
+    <div class="mines-grid ${game.bust ? 'bust' : ''}">${tiles}</div>
     <div class="result ${game.bust ? 'loss' : done ? 'win' : ''}">${
       game.bust
         ? 'You hit a mine.'
@@ -1713,6 +1731,15 @@ function drawCrashGraph(live, busted) {
   ctx.lineWidth = 2.5;
   ctx.lineJoin = 'round';
   ctx.stroke();
+
+  // Glowing dot at the tip of the curve.
+  ctx.beginPath();
+  ctx.arc(xAt(points) - 3, yAt(valueAt(points)), 4, 0, Math.PI * 2);
+  ctx.fillStyle = busted ? '#f43f5e' : '#34d399';
+  ctx.shadowColor = busted ? 'rgba(244, 63, 94, 0.9)' : 'rgba(52, 211, 153, 0.9)';
+  ctx.shadowBlur = 12;
+  ctx.fill();
+  ctx.shadowBlur = 0;
 }
 
 function rouletteHtml() {
@@ -1727,7 +1754,12 @@ function rouletteHtml() {
   ];
   return `<form class="game-card" id="roulette-form">
     <div class="game-title"><span class="art">◎</span>Roulette</div>
-    <div class="game-odds">European wheel, 0 to 36. Colour, parity and range pay 2×. A straight number pays 36×.</div>
+    <div class="game-odds">Colour, parity and range pay 2×. A straight number pays 36×.</div>
+    <div class="roulette-stage">
+      <div class="roulette-wheel" id="roulette-wheel"></div>
+      <span class="roulette-hub" id="roulette-hub">?</span>
+      <span class="roulette-pointer"></span>
+    </div>
     <div class="choices" id="roulette-bets">
       ${bets.map(([value, label], index) => `<button type="button" class="choice" data-bet="${value}" aria-pressed="${index === 0}">${label}</button>`).join('')}
     </div>
@@ -1749,8 +1781,16 @@ function cardLabel(card) {
   return String(card);
 }
 
-function handHtml(hand) {
-  return (hand || []).map((card) => `<span class="card ${card === null ? 'hidden' : ''}">${cardLabel(card)}</span>`).join('');
+// shown marks which cards were already face up on the last draw.
+function handHtml(hand, shown = []) {
+  const list = hand || [];
+  return list
+    .map((card, index) => {
+      const hidden = card === null || card === undefined;
+      const isNew = index >= shown.length || (!hidden && !shown[index]);
+      return `<span class="card ${hidden ? 'hidden' : ''} ${isNew ? 'deal' : ''}">${cardLabel(card)}</span>`;
+    })
+    .join('');
 }
 
 function blackjackHtml() {
@@ -1758,7 +1798,7 @@ function blackjackHtml() {
   if (!game) {
     return `<form class="game-card" id="blackjack-start">
       <div class="game-title"><span class="art">♠</span>Blackjack</div>
-      <div class="game-odds">Beat the dealer without going over 21. Blackjack pays 2.5×, a win pays 2×.</div>
+      <div class="game-odds">Blackjack pays 2.2×. A win pays 1.9×.</div>
       ${wagerRowHtml()}
       <button class="btn btn-primary btn-block" type="submit">Deal</button>
       <div class="result" id="result-blackjack">Pick a wager, then deal.</div>
@@ -1773,11 +1813,15 @@ function blackjackHtml() {
     bust: 'You went over 21.',
     blackjack: 'Blackjack!',
   };
+  // Only cards that were not face up on the table before fly in.
+  const faceUp = (hand) => (hand || []).map((card) => card !== null && card !== undefined);
+  const shown = state.bjShown || { player: [], dealer: [] };
+  state.bjShown = { player: faceUp(game.player), dealer: faceUp(game.dealer) };
 
   return `<div class="game-card">
     <div class="game-title"><span class="art">♠</span>Blackjack <span class="pill">Wager ◈ ${fmt(game.wager)}</span></div>
-    <div class="hand-row"><span class="tiny faint">Dealer</span><div class="hand">${handHtml(game.dealer)}</div><span class="hand-total">${game.dealerTotal}</span></div>
-    <div class="hand-row"><span class="tiny faint">You</span><div class="hand">${handHtml(game.player)}</div><span class="hand-total">${game.playerTotal}</span></div>
+    <div class="hand-row"><span class="tiny faint">Dealer</span><div class="hand">${handHtml(game.dealer, shown.dealer)}</div><span class="hand-total">${game.dealerTotal}</span></div>
+    <div class="hand-row"><span class="tiny faint">You</span><div class="hand">${handHtml(game.player, shown.player)}</div><span class="hand-total">${game.playerTotal}</span></div>
     <div class="result ${done ? (game.result === 'win' || game.result === 'blackjack' ? 'win' : game.result === 'push' ? '' : 'loss') : ''}">${
       done ? labels[game.result] || 'Hand over.' : 'Hit or stand.'
     }</div>
@@ -1923,6 +1967,445 @@ function renderHistory() {
   </div>`;
 }
 
+// ---------------------------------------------------------------------------
+// D.R — Dawsy Road. Help the crying baby cross the road.
+// The top score of each UTC day wins 25,000 shards.
+// ---------------------------------------------------------------------------
+
+const DAWSY_COLS = 7;
+const DAWSY_TS = 60;
+const DAWSY_ANCHOR = 430;
+const DAWSY_CAR_LEN = 1.55;
+const DAWSY_CAR_SPAN = DAWSY_COLS + DAWSY_CAR_LEN + 1;
+const DAWSY_CAR_COLORS = ['#ef4444', '#f59e0b', '#38bdf8', '#a855f7', '#f472b6', '#22c55e'];
+
+function dawsyHtml() {
+  const board = state.dawsyBoard || {};
+  const prize = board.prize || 25000;
+  return `<div class="game-card dawsy-card">
+    <div class="game-title"><span class="art">♞</span>Dawsy Road <span class="pill">Top score each day wins ◈ ${fmt(prize)}</span></div>
+    <div class="game-odds">Help the crying baby cross the road. Each new row is 1 point. Dodge the cars and the trees. The highest score at the end of the day (UTC) wins the prize.</div>
+    <div class="dawsy-hud">
+      <span class="pill">Score <b id="dawsy-score">0</b></span>
+      <span class="pill">Your best today <b id="dawsy-best">${fmt(board.you || 0)}</b></span>
+    </div>
+    <div class="dawsy-stage">
+      <canvas id="dawsy-canvas" class="dawsy-canvas" width="420" height="600" aria-label="Dawsy Road game"></canvas>
+      <div class="dawsy-overlay" id="dawsy-overlay"></div>
+    </div>
+    <div class="dawsy-controls" aria-label="Move">
+      <button type="button" class="dawsy-btn" data-action="dawsy-move" data-dir="up" aria-label="Hop forward">▲</button>
+      <div class="dawsy-row">
+        <button type="button" class="dawsy-btn" data-action="dawsy-move" data-dir="left" aria-label="Hop left">◀</button>
+        <button type="button" class="dawsy-btn" data-action="dawsy-move" data-dir="down" aria-label="Hop back">▼</button>
+        <button type="button" class="dawsy-btn" data-action="dawsy-move" data-dir="right" aria-label="Hop right">▶</button>
+      </div>
+    </div>
+    <div class="result">Use the arrow keys or WASD, or the buttons. A run ends when a car hits the baby.</div>
+    <div id="dawsy-board"></div>
+  </div>`;
+}
+
+async function loadDawsyBoard() {
+  if (!document.querySelector('#dawsy-board')) return;
+  try {
+    state.dawsyBoard = await api('/casino/dawsy');
+    renderDawsyBoard();
+    const bestEl = $('#dawsy-best');
+    if (bestEl) bestEl.textContent = fmt(state.dawsyBoard.you || 0);
+  } catch {
+    /* keep the old board */
+  }
+}
+
+function renderDawsyBoard() {
+  const host = $('#dawsy-board');
+  const data = state.dawsyBoard;
+  if (!host || !data) return;
+  const rows = (data.scores || [])
+    .map(
+      (row) => `<div class="history-row leader-row dawsy-entry ${row.id === state.user.id ? 'me' : ''}">
+        <span class="leader-who">
+          <span class="leader-rank">#${row.rank}</span>
+          ${avatar(row, 'sm')}
+          <button class="author-link" data-action="open-member" data-id="${row.id}">@${esc(row.username)}</button>
+        </span>
+        <span class="history-net ${row.rank === 1 ? 'win' : ''}">${fmt(row.score)} ${row.score === 1 ? 'row' : 'rows'}</span>
+      </div>`
+    )
+    .join('');
+  const last = data.last
+    ? `<div class="result"><span>Last prize (${esc(data.last.day)}): <button class="author-link" data-action="open-member" data-id="${data.last.id}">@${esc(data.last.username)}</button> won ◈ ${fmt(data.last.amount)} with ${fmt(data.last.score)} ${data.last.score === 1 ? 'row' : 'rows'}.</span></div>`
+    : '<div class="result">No prize paid yet. The first prize pays after the first full day (UTC).</div>';
+  host.innerHTML = `<div class="game-card history-card">
+    <div class="game-title"><span class="art">♞</span>Today's top scores <span class="pill">Top score wins ◈ ${fmt(data.prize || 25000)}</span></div>
+    <div class="result">Day ${esc(data.day)} (UTC). Your best today: ${fmt(data.you || 0)}.${data.you ? '' : ' Play a run to enter.'}</div>
+    ${rows ? `<div class="history-list">${rows}</div>` : '<div class="result">No scores yet today. Be the first.</div>'}
+    ${last}
+  </div>`;
+}
+
+function dawsyEase(t) {
+  return t < 1 ? 1 - Math.pow(1 - t, 3) : 1;
+}
+
+function ensureDawsyImg() {
+  if (state.dawsyImg) return;
+  const img = new Image();
+  img.onload = () => {
+    // Cut out the yellow picture background once, so the baby is a sticker.
+    try {
+      const off = document.createElement('canvas');
+      off.width = img.naturalWidth;
+      off.height = img.naturalHeight;
+      const octx = off.getContext('2d');
+      octx.drawImage(img, 0, 0);
+      const pixels = octx.getImageData(0, 0, off.width, off.height);
+      const data = pixels.data;
+      for (let i = 0; i < data.length; i += 4) {
+        const r = data[i];
+        const g = data[i + 1];
+        const b = data[i + 2];
+        if (r > 180 && g > 150 && b < 115 && r - b > 95 && g - b > 75) data[i + 3] = 0;
+      }
+      octx.putImageData(pixels, 0, 0);
+      state.dawsyImg = off;
+    } catch {
+      state.dawsyImg = img;
+    }
+  };
+  img.onerror = () => {
+    state.dawsyImg = img;
+  };
+  img.src = '/dawsy-baby.jpg';
+  state.dawsyImg = img;
+}
+
+function dawsyImgReady() {
+  const img = state.dawsyImg;
+  if (!img) return false;
+  if (img.tagName === 'CANVAS') return img.width > 0;
+  return Boolean(img.complete && img.naturalWidth > 0);
+}
+
+function dawsyAddRow(g) {
+  const row = g.rows.length;
+  let next;
+  if (row <= 3 || g.roadRun >= 2) {
+    next = { type: 'grass', trees: [] };
+  } else if (Math.random() < 0.45) {
+    const dir = Math.random() < 0.5 ? 1 : -1;
+    const speed = 1.5 + Math.min(g.score * 0.05, 3.2) + Math.random() * 0.5;
+    const count = row > 15 && Math.random() < 0.5 ? 3 : 2;
+    const offset = Math.random() * DAWSY_CAR_SPAN;
+    const cars = [];
+    for (let i = 0; i < count; i += 1) {
+      cars.push(-DAWSY_CAR_LEN + ((offset + (i * DAWSY_CAR_SPAN) / count) % DAWSY_CAR_SPAN));
+    }
+    next = { type: 'road', dir, speed, cars };
+  } else {
+    next = { type: 'grass', trees: [] };
+  }
+  if (next.type === 'road') {
+    g.roadRun += 1;
+  } else {
+    g.roadRun = 0;
+    if (row > 3) {
+      const trees = [];
+      for (let c = 0; c < DAWSY_COLS; c += 1) {
+        if (Math.random() < 0.16 && trees.length < 3) trees.push(c);
+      }
+      next.trees = trees;
+    }
+  }
+  g.rows.push(next);
+}
+
+function newDawsyGame() {
+  const g = {
+    running: true,
+    over: false,
+    score: 0,
+    rows: [],
+    roadRun: 0,
+    player: { row: 0, col: 3, fromRow: 0, fromCol: 3, hop: 1 },
+    cam: 0,
+    raf: 0,
+    last: 0,
+  };
+  while (g.rows.length <= 16) dawsyAddRow(g);
+  return g;
+}
+
+function stopDawsy() {
+  const g = state.dawsy;
+  if (g && g.raf) cancelAnimationFrame(g.raf);
+  state.dawsy = null;
+}
+
+function startDawsy() {
+  stopDawsy();
+  ensureDawsyImg();
+  const g = newDawsyGame();
+  state.dawsy = g;
+  const overlay = $('#dawsy-overlay');
+  if (overlay) {
+    overlay.classList.remove('show');
+    overlay.innerHTML = '';
+  }
+  const scoreEl = $('#dawsy-score');
+  if (scoreEl) scoreEl.textContent = '0';
+  const bestEl = $('#dawsy-best');
+  if (bestEl) bestEl.textContent = fmt((state.dawsyBoard && state.dawsyBoard.you) || 0);
+  g.raf = requestAnimationFrame(dawsyFrame);
+}
+
+function dawsyMove(dir) {
+  const g = state.dawsy;
+  if (!g || !g.running || g.over) return;
+  const p = g.player;
+  if (p.hop < 1) return;
+  let row = p.row;
+  let col = p.col;
+  if (dir === 'up') row += 1;
+  else if (dir === 'down') row = Math.max(0, row - 1);
+  else if (dir === 'left') col = Math.max(0, col - 1);
+  else if (dir === 'right') col = Math.min(DAWSY_COLS - 1, col + 1);
+  if (row === p.row && col === p.col) return;
+  while (g.rows.length <= row + 12) dawsyAddRow(g);
+  const target = g.rows[row];
+  if (target && target.type === 'grass' && target.trees.includes(col)) return;
+  p.fromRow = p.row;
+  p.fromCol = p.col;
+  p.row = row;
+  p.col = col;
+  p.hop = 0;
+  if (row > g.score) {
+    g.score = row;
+    const scoreEl = $('#dawsy-score');
+    if (scoreEl) scoreEl.textContent = String(g.score);
+  }
+}
+
+async function dawsyDie() {
+  const g = state.dawsy;
+  if (!g || g.over) return;
+  g.over = true;
+  g.running = false;
+  const run = g;
+  let data = null;
+  if (run.score > 0) {
+    try {
+      data = await api('/casino/dawsy/score', { method: 'POST', body: { score: run.score } });
+      state.dawsyBoard = data;
+      renderDawsyBoard();
+      const bestEl = $('#dawsy-best');
+      if (bestEl) bestEl.textContent = fmt(data.you || 0);
+    } catch {
+      data = null;
+    }
+  }
+  if (state.dawsy !== run) return;
+  const overlay = $('#dawsy-overlay');
+  if (!overlay) return;
+  const rowsLabel = `${fmt(run.score)} ${run.score === 1 ? 'row' : 'rows'}`;
+  const mine = data && data.scores ? data.scores.find((row) => row.id === state.user.id) : null;
+  const note = data
+    ? data.newBest
+      ? mine && mine.rank === 1
+        ? 'New best today! You are #1 now. Hold it to win ◈ 25,000.'
+        : `New best today! Rank #${mine ? mine.rank : '—'}.`
+      : 'Your best today did not change.'
+    : '';
+  overlay.innerHTML = `<div class="dawsy-over">
+    <div class="dawsy-over-title">Splat!</div>
+    <div class="dawsy-over-sub">You crossed ${rowsLabel}.</div>
+    ${note ? `<div class="dawsy-over-sub">${esc(note)}</div>` : ''}
+    <button class="btn btn-primary" data-action="dawsy-restart">Play again</button>
+  </div>`;
+  overlay.classList.add('show');
+}
+
+function dawsyFrame(now) {
+  const g = state.dawsy;
+  const canvas = $('#dawsy-canvas');
+  if (!g || !canvas) return;
+  const dt = Math.min(0.05, g.last ? (now - g.last) / 1000 : 0.016);
+  g.last = now;
+  const p = g.player;
+
+  if (!g.over) {
+    for (let r = 1; r < g.rows.length; r += 1) {
+      const row = g.rows[r];
+      if (row.type !== 'road') continue;
+      for (let i = 0; i < row.cars.length; i += 1) {
+        row.cars[i] += row.dir * row.speed * dt;
+        if (row.cars[i] > DAWSY_COLS + 0.5) row.cars[i] -= DAWSY_CAR_SPAN;
+        if (row.cars[i] < -DAWSY_CAR_LEN - 0.5) row.cars[i] += DAWSY_CAR_SPAN;
+      }
+    }
+    if (p.hop < 1) p.hop = Math.min(1, p.hop + dt / 0.11);
+    g.cam += (p.row - g.cam) * Math.min(1, dt * 14);
+    if (Math.abs(p.row - g.cam) < 0.002) g.cam = p.row;
+
+    const rowObj = g.rows[p.row];
+    if (rowObj && rowObj.type === 'road') {
+      const px = p.fromCol + (p.col - p.fromCol) * dawsyEase(p.hop);
+      for (const x of rowObj.cars) {
+        if (px + 0.78 > x && px + 0.2 < x + DAWSY_CAR_LEN) {
+          dawsyDie();
+          break;
+        }
+      }
+    }
+  }
+
+  dawsyDraw(g, canvas);
+  if (!g.over && state.dawsy === g) g.raf = requestAnimationFrame(dawsyFrame);
+}
+
+function dawsyRoundRect(ctx, x, y, w, h, r) {
+  const radius = Math.min(r, w / 2, h / 2);
+  ctx.beginPath();
+  ctx.moveTo(x + radius, y);
+  ctx.arcTo(x + w, y, x + w, y + h, radius);
+  ctx.arcTo(x + w, y + h, x, y + h, radius);
+  ctx.arcTo(x, y + h, x, y, radius);
+  ctx.arcTo(x, y, x + w, y, radius);
+  ctx.closePath();
+}
+
+function dawsyDraw(g, canvas) {
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+  const W = canvas.width;
+  const H = canvas.height;
+  const TS = DAWSY_TS;
+  const A = DAWSY_ANCHOR;
+  ctx.clearRect(0, 0, W, H);
+  ctx.fillStyle = '#0b1220';
+  ctx.fillRect(0, 0, W, H);
+
+  const yOf = (row) => A - (row - g.cam) * TS;
+  const topRow = Math.min(g.rows.length - 1, Math.floor(g.cam + A / TS) + 1);
+  const bottomRow = Math.max(0, Math.floor(g.cam - (H - A) / TS) - 1);
+
+  for (let r = topRow; r >= bottomRow; r -= 1) {
+    const row = g.rows[r];
+    if (!row) continue;
+    const cy = yOf(r);
+    const top = cy - TS / 2;
+    if (top > H || top + TS < 0) continue;
+
+    if (row.type === 'grass') {
+      for (let c = 0; c < DAWSY_COLS; c += 1) {
+        ctx.fillStyle = (r + c) % 2 === 0 ? '#3c9a48' : '#358b41';
+        ctx.fillRect(c * TS, top, TS + 1, TS + 1);
+      }
+      for (const c of row.trees) {
+        const tx = c * TS + TS / 2;
+        ctx.fillStyle = 'rgba(0,0,0,0.22)';
+        ctx.beginPath();
+        ctx.ellipse(tx, top + TS - 7, 17, 6, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#7a4a21';
+        ctx.fillRect(tx - 5, top + TS - 26, 10, 20);
+        ctx.fillStyle = '#1f7a33';
+        ctx.beginPath();
+        ctx.arc(tx - 10, top + 28, 14, 0, Math.PI * 2);
+        ctx.arc(tx + 10, top + 28, 14, 0, Math.PI * 2);
+        ctx.arc(tx, top + 17, 15, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#2ea043';
+        ctx.beginPath();
+        ctx.arc(tx - 4, top + 15, 7, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    } else {
+      ctx.fillStyle = '#2a3140';
+      ctx.fillRect(0, top, W, TS);
+      ctx.fillStyle = '#232a37';
+      ctx.fillRect(0, top, W, 4);
+      ctx.fillRect(0, top + TS - 4, W, 4);
+      ctx.strokeStyle = 'rgba(226, 232, 240, 0.35)';
+      ctx.lineWidth = 3;
+      ctx.setLineDash([16, 16]);
+      ctx.beginPath();
+      ctx.moveTo(0, cy);
+      ctx.lineTo(W, cy);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      row.cars.forEach((x, index) => {
+        const left = x * TS;
+        const carTop = cy - 17;
+        const w = DAWSY_CAR_LEN * TS;
+        const h = 34;
+        ctx.fillStyle = 'rgba(0,0,0,0.3)';
+        dawsyRoundRect(ctx, left + 3, carTop + 6, w, h, 8);
+        ctx.fill();
+        ctx.fillStyle = DAWSY_CAR_COLORS[(r * 3 + index) % DAWSY_CAR_COLORS.length];
+        dawsyRoundRect(ctx, left, carTop, w, h, 8);
+        ctx.fill();
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.65)';
+        dawsyRoundRect(ctx, left + w * 0.28, carTop + 5, w * 0.42, h - 10, 4);
+        ctx.fill();
+        ctx.fillStyle = '#fef08a';
+        ctx.beginPath();
+        ctx.arc(row.dir > 0 ? left + w - 5 : left + 5, carTop + h / 2, 3.5, 0, Math.PI * 2);
+        ctx.fill();
+      });
+    }
+  }
+
+  // The baby.
+  const p = g.player;
+  const t = dawsyEase(p.hop);
+  const px = (p.fromCol + (p.col - p.fromCol) * t) * TS + TS / 2;
+  const py = yOf(p.fromRow + (p.row - p.fromRow) * t);
+  const jump = Math.sin(Math.PI * Math.min(1, p.hop)) * 18;
+  const size = TS * 1.3;
+
+  ctx.fillStyle = 'rgba(0,0,0,0.3)';
+  ctx.beginPath();
+  ctx.ellipse(px, py + 27, 19 - jump * 0.35, 7, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  if (g.over) {
+    // A little extra wobble for the wipe-out.
+    ctx.save();
+    ctx.translate(px, py);
+    ctx.rotate(-0.5);
+    ctx.globalAlpha = 1;
+    dawsyDrawBaby(ctx, 0, -jump, size, true);
+    ctx.restore();
+  } else {
+    dawsyDrawBaby(ctx, px, py - jump, size, false);
+  }
+}
+
+function dawsyDrawBaby(ctx, x, y, size, upside) {
+  if (dawsyImgReady()) {
+    ctx.save();
+    ctx.translate(x, y);
+    if (upside) ctx.scale(1, -1);
+    ctx.drawImage(state.dawsyImg, -size / 2, -size / 2, size, size);
+    ctx.restore();
+    return;
+  }
+  ctx.save();
+  ctx.fillStyle = '#fcd34d';
+  ctx.beginPath();
+  ctx.arc(x, y, size / 2.4, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#1e293b';
+  ctx.font = 'bold 16px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('T_T', x, y);
+  ctx.restore();
+}
+
 async function resumeGame() {
   if (state.mines || state.crash || state.blackjack) return;
   try {
@@ -1931,6 +2414,7 @@ async function resumeGame() {
     if (data.game === 'mines') state.mines = data;
     if (data.game === 'crash') state.crash = { ...data, skew: (data.now || Date.now()) - Date.now() };
     if (data.game === 'blackjack') state.blackjack = data;
+    state.bjShown = { player: [], dealer: [] };
     state.casinoGame = data.game;
     if (state.view === 'casino') renderCasinoPanel();
   } catch {
@@ -1973,6 +2457,11 @@ function animatePlinko(path) {
         if (slot) slot.classList.add('hit');
         ball.style.opacity = '0';
         return resolve();
+      }
+      const peg = $$('.peg')[step * ((step + 1) / 2) + rights];
+      if (peg) {
+        peg.classList.add('bump');
+        setTimeout(() => peg.classList.remove('bump'), 140);
       }
       const move = path[step];
       if (move === 'R') rights += 1;
@@ -2038,6 +2527,7 @@ async function revealMine(tile) {
     state.mines = {
       ...state.mines,
       ...data,
+      lastTile: tile,
       done: Boolean(data.bust || data.cleared || data.auto),
     };
     // Clear the busy flag before the redraw, or every tile comes back disabled.
@@ -2058,7 +2548,7 @@ async function cashoutMines() {
   try {
     const data = await api('/casino/mines/cashout', { method: 'POST', body: { id: state.mines.id } });
     casinoBalance(data.balance);
-    state.mines = { ...state.mines, ...data, done: true };
+    state.mines = { ...state.mines, ...data, lastTile: null, done: true };
     renderCasinoPanel();
     loadHistory();
     toast(`Cashed out ◈ ${fmt(data.payout)}.`, 'success');
@@ -2163,19 +2653,36 @@ async function spinRoulette(form) {
 
   const submit = $('button[type="submit"]', form);
   const result = $('#result-roulette');
+  const wheel = $('#roulette-wheel');
+  const hub = $('#roulette-hub');
   submit.disabled = true;
+  if (wheel) wheel.classList.add('spinning');
+  const started = Date.now();
   try {
     const data = await api('/casino/roulette', { method: 'POST', body: { amount, bet, number } });
+    const label = data.spinLabel || (data.spin === 37 ? '00' : String(data.spin));
+    const colour = data.red ? 'red' : data.spin === 0 || data.spin === 37 ? 'green' : 'black';
+    if (wheel) {
+      await sleep(Math.max(0, 950 - (Date.now() - started)));
+      wheel.classList.remove('spinning');
+      if (hub) {
+        hub.className = `roulette-hub ${colour}`;
+        hub.textContent = label;
+        void hub.offsetWidth;
+        hub.classList.add('landed');
+      }
+    }
     casinoBalance(data.balance);
     loadHistory();
     result.className = `result ${data.win ? 'win' : 'loss'} pop`;
-    result.innerHTML = `<span>Wheel landed on <b>${data.spin}</b> ${data.red ? 'red' : data.spin === 0 ? 'green' : 'black'}.</span><span class="amount">${data.net >= 0 ? '+' : '−'}◈ ${fmt(Math.abs(data.net))}</span>`;
+    result.innerHTML = `<span>Wheel landed on <b>${esc(label)}</b> ${colour}.</span><span class="amount">${data.net >= 0 ? '+' : '−'}◈ ${fmt(Math.abs(data.net))}</span>`;
     setTimeout(() => result.classList.remove('pop'), 400);
   } catch (error) {
     result.className = 'result';
     result.textContent = error.message;
     toast(error.message, 'error');
   } finally {
+    if (wheel) wheel.classList.remove('spinning');
     submit.disabled = false;
   }
 }
@@ -2188,6 +2695,7 @@ async function startBlackjack(form) {
   try {
     const data = await api('/casino/blackjack/start', { method: 'POST', body: { amount } });
     casinoBalance(data.balance);
+    state.bjShown = { player: [], dealer: [] };
     state.blackjack = data;
     renderCasinoPanel();
     if (data.done) loadHistory();
@@ -2203,7 +2711,7 @@ async function blackjackMove(move) {
   try {
     const data = await api(`/casino/blackjack/${move}`, { method: 'POST', body: { id: state.blackjack.id } });
     casinoBalance(data.balance);
-    state.blackjack = data;
+    state.blackjack = { ...state.blackjack, ...data };
     renderCasinoPanel();
     if (data.done) loadHistory();
   } catch (error) {
@@ -2234,18 +2742,62 @@ async function playGame(form) {
 
   submit.disabled = true;
   const reels = game === 'slots' ? $('.slot-reels', form) : null;
-  if (reels) reels.classList.add('spin');
+  const die = game === 'dice' ? $('#die-roll', form) : null;
+  const coin = game === 'coinflip' ? $('#coin-coin', form) : null;
+  let cycleTimer = null;
+  if (reels) {
+    reels.classList.add('spin');
+    reels.classList.remove('win');
+    const symbols = ['◈', '★', '♦', '♣', '♠', '♥'];
+    cycleTimer = setInterval(() => {
+      $$('.reel', reels).forEach((reel) => {
+        if (!reel.classList.contains('stopped')) reel.textContent = symbols[Math.floor(Math.random() * symbols.length)];
+      });
+    }, 70);
+  }
+  if (die) {
+    die.classList.remove('landed');
+    die.classList.add('rolling');
+    cycleTimer = setInterval(() => {
+      die.textContent = String(1 + Math.floor(Math.random() * 100));
+    }, 70);
+  }
 
+  const started = Date.now();
   try {
-    const started = Date.now();
     const data = await api(`/casino/${game}`, { method: 'POST', body: payload });
     if (reels) {
-      const wait = Math.max(0, 600 - (Date.now() - started));
-      await new Promise((resolve) => setTimeout(resolve, wait));
+      const reelEls = $$('.reel', reels);
+      for (let index = 0; index < reelEls.length; index += 1) {
+        await sleep(Math.max(0, 520 + index * 190 - (Date.now() - started)));
+        reelEls[index].classList.add('stopped');
+        reelEls[index].textContent = data.detail.reels[index];
+        reelEls[index].classList.remove('land');
+        void reelEls[index].offsetWidth;
+        reelEls[index].classList.add('land');
+      }
+      clearInterval(cycleTimer);
+      cycleTimer = null;
       reels.classList.remove('spin');
-      $$('.reel', reels).forEach((reel, index) => {
-        reel.textContent = data.detail.reels[index];
-      });
+      if (data.win) {
+        reels.classList.add('win');
+        setTimeout(() => reels.classList.remove('win'), 900);
+      }
+    }
+    if (die) {
+      await sleep(Math.max(0, 650 - (Date.now() - started)));
+      clearInterval(cycleTimer);
+      cycleTimer = null;
+      die.classList.remove('rolling');
+      die.textContent = String(data.detail.roll);
+      die.classList.add('landed');
+    }
+    if (coin) {
+      coin.style.setProperty('--spin', data.detail.landed === 'tails' ? '1980deg' : '1800deg');
+      coin.classList.remove('flipping');
+      void coin.offsetWidth;
+      coin.classList.add('flipping');
+      await sleep(900);
     }
 
     state.user.shards = data.balance;
@@ -2267,11 +2819,13 @@ async function playGame(form) {
 
     if (data.win) toast(`You won ◈ ${fmt(data.net)}.`, 'success');
   } catch (error) {
-    if (reels) reels.classList.remove('spin');
     result.className = 'result';
     result.textContent = error.message;
     toast(error.message, 'error');
   } finally {
+    if (cycleTimer) clearInterval(cycleTimer);
+    if (reels) reels.classList.remove('spin');
+    if (die) die.classList.remove('rolling');
     submit.disabled = false;
     $('input[name="amount"]', form).value = Math.max(1, Math.min(Number($('input[name="amount"]', form).value), state.user.shards));
   }
@@ -5165,12 +5719,27 @@ document.addEventListener('click', async (event) => {
   }
 
   if (action === 'casino-tab') {
+    const nextGame = actionButton.dataset.game;
+    // Tapping the open D.R tab must not restart a live run.
+    if (nextGame === 'dawsy' && state.casinoGame === 'dawsy' && state.dawsy && !state.dawsy.over) return;
     stopCrashTicker();
-    state.casinoGame = actionButton.dataset.game;
+    stopDawsy();
+    state.casinoGame = nextGame;
     $$('[data-action="casino-tab"]').forEach((button) => {
       button.classList.toggle('active', button.dataset.game === state.casinoGame);
     });
     renderCasinoPanel();
+    return;
+  }
+
+  if (action === 'dawsy-move') {
+    dawsyMove(actionButton.dataset.dir);
+    return;
+  }
+
+  if (action === 'dawsy-restart') {
+    startDawsy();
+    loadDawsyBoard();
     return;
   }
 
@@ -5213,6 +5782,7 @@ document.addEventListener('click', async (event) => {
 
   if (action === 'blackjack-new') {
     state.blackjack = null;
+    state.bjShown = { player: [], dealer: [] };
     renderCasinoPanel();
     return;
   }
@@ -5338,6 +5908,32 @@ document.addEventListener('change', async (event) => {
 
 document.addEventListener('keydown', (event) => {
   if (event.key === 'Escape') closeModal();
+});
+
+// Arrow keys and WASD move the baby in D.R.
+document.addEventListener('keydown', (event) => {
+  if (state.view !== 'casino' || state.casinoGame !== 'dawsy') return;
+  const tag = (event.target && event.target.tagName) || '';
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+  if (!state.dawsy || state.dawsy.over) return;
+  const map = {
+    ArrowUp: 'up',
+    w: 'up',
+    W: 'up',
+    ArrowDown: 'down',
+    s: 'down',
+    S: 'down',
+    ArrowLeft: 'left',
+    a: 'left',
+    A: 'left',
+    ArrowRight: 'right',
+    d: 'right',
+    D: 'right',
+  };
+  const dir = map[event.key];
+  if (!dir || !$('#dawsy-canvas')) return;
+  event.preventDefault();
+  dawsyMove(dir);
 });
 
 // ---------------------------------------------------------------------------

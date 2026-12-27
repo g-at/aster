@@ -4599,3 +4599,465 @@ body.has-music .chat-layout {
     display: none;
   }
 }
+
+/* --------------------------------------------------- casino animations */
+
+.coin-stage {
+  display: grid;
+  place-items: center;
+  height: 96px;
+  perspective: 600px;
+}
+
+.coin {
+  position: relative;
+  width: 62px;
+  height: 62px;
+  transform-style: preserve-3d;
+}
+
+.coin-face {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-weight: 800;
+  font-size: 22px;
+  color: #3b2600;
+  background: radial-gradient(circle at 35% 30%, #fef3c7, #f59e0b 65%, #b45309);
+  border: 2px solid #fde68a;
+  box-shadow: 0 0 18px rgba(251, 191, 36, 0.35);
+  backface-visibility: hidden;
+}
+
+.coin-back {
+  transform: rotateY(180deg);
+}
+
+.coin.flipping {
+  animation: coinFlip 0.9s cubic-bezier(0.25, 0.6, 0.3, 1) forwards;
+}
+
+@keyframes coinFlip {
+  0% {
+    transform: rotateY(0deg) translateY(0) scale(1);
+  }
+  50% {
+    transform: rotateY(calc(var(--spin, 1800deg) * 0.5)) translateY(-34px) scale(1.08);
+  }
+  100% {
+    transform: rotateY(var(--spin, 1800deg)) translateY(0) scale(1);
+  }
+}
+
+.dice-stage {
+  display: grid;
+  place-items: center;
+  height: 84px;
+}
+
+.die {
+  width: 62px;
+  height: 62px;
+  border-radius: 14px;
+  display: grid;
+  place-items: center;
+  font-weight: 800;
+  font-size: 22px;
+  font-variant-numeric: tabular-nums;
+  color: #f5f3ff;
+  background: linear-gradient(145deg, rgba(139, 92, 246, 0.35), rgba(9, 13, 24, 0.9));
+  border: 1px solid rgba(196, 181, 253, 0.4);
+  box-shadow: 0 8px 18px rgba(0, 0, 0, 0.35), inset 0 0 12px rgba(167, 139, 250, 0.2);
+}
+
+.die.rolling {
+  animation: dieRoll 0.38s linear infinite;
+}
+
+.die.landed {
+  animation: dieLand 0.32s ease;
+}
+
+@keyframes dieRoll {
+  0% {
+    transform: rotate(0deg) translateY(0) scale(1);
+  }
+  25% {
+    transform: rotate(90deg) translateY(-8px) scale(1.05);
+  }
+  50% {
+    transform: rotate(180deg) translateY(0) scale(1);
+  }
+  75% {
+    transform: rotate(270deg) translateY(-8px) scale(1.05);
+  }
+  100% {
+    transform: rotate(360deg) translateY(0) scale(1);
+  }
+}
+
+@keyframes dieLand {
+  0% {
+    transform: scale(1.2);
+  }
+  60% {
+    transform: scale(0.94);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+.slot-reels .reel.land {
+  animation: reelLand 0.32s ease;
+}
+
+.slot-reels.win {
+  border-color: rgba(52, 211, 153, 0.55);
+  box-shadow: 0 0 0 1px rgba(52, 211, 153, 0.25), 0 0 26px rgba(52, 211, 153, 0.22);
+}
+
+.slot-reels.win .reel {
+  color: #a7f3d0;
+  text-shadow: 0 0 18px rgba(52, 211, 153, 0.7);
+}
+
+@keyframes reelLand {
+  0% {
+    transform: scale(1.18);
+    filter: blur(2px);
+  }
+  60% {
+    transform: scale(0.94);
+  }
+  100% {
+    transform: scale(1);
+    filter: none;
+  }
+}
+
+.peg {
+  transition: transform 0.12s ease, background 0.12s ease;
+}
+
+.peg.bump {
+  background: #f5f3ff;
+  box-shadow: 0 0 10px rgba(196, 181, 253, 0.95);
+  transform: scale(1.6);
+}
+
+.mine-tile.safe.just {
+  animation: tilePop 0.32s ease;
+}
+
+.mine-tile.mine {
+  animation: mineBoom 0.4s ease both;
+}
+
+.mines-grid.bust {
+  animation: boardShake 0.42s ease;
+}
+
+@keyframes tilePop {
+  0% {
+    transform: scale(0.88) rotateY(60deg);
+  }
+  60% {
+    transform: scale(1.08);
+  }
+  100% {
+    transform: scale(1) rotateY(0deg);
+  }
+}
+
+@keyframes mineBoom {
+  0% {
+    transform: scale(0.7);
+    box-shadow: 0 0 0 0 rgba(244, 63, 94, 0.6);
+  }
+  55% {
+    transform: scale(1.12);
+    box-shadow: 0 0 0 10px rgba(244, 63, 94, 0);
+  }
+  100% {
+    transform: scale(1);
+    box-shadow: 0 0 0 0 rgba(244, 63, 94, 0);
+  }
+}
+
+@keyframes boardShake {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  20% {
+    transform: translateX(-5px);
+  }
+  40% {
+    transform: translateX(4px);
+  }
+  60% {
+    transform: translateX(-3px);
+  }
+  80% {
+    transform: translateX(2px);
+  }
+}
+
+.crash-display.busted {
+  animation: crashShake 0.45s ease;
+}
+
+@keyframes crashShake {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  20% {
+    transform: translateX(-8px) rotate(-1.5deg);
+  }
+  40% {
+    transform: translateX(7px) rotate(1.5deg);
+  }
+  60% {
+    transform: translateX(-4px);
+  }
+  80% {
+    transform: translateX(3px);
+  }
+}
+
+.roulette-stage {
+  position: relative;
+  height: 150px;
+  display: grid;
+  place-items: center;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: radial-gradient(circle at 50% 45%, rgba(139, 92, 246, 0.14), rgba(9, 13, 24, 0.65) 70%);
+  overflow: hidden;
+}
+
+.roulette-wheel {
+  width: 124px;
+  height: 124px;
+  border-radius: 50%;
+  border: 4px solid rgba(196, 181, 253, 0.35);
+  background: repeating-conic-gradient(from 0deg, #b91c1c 0deg 9.474deg, #111827 9.474deg 18.947deg);
+  box-shadow: inset 0 0 18px rgba(0, 0, 0, 0.6), 0 0 22px rgba(139, 92, 246, 0.18);
+}
+
+.roulette-wheel.spinning {
+  animation: wheelSpin 0.55s linear infinite;
+}
+
+@keyframes wheelSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.roulette-hub {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  margin: -24px 0 0 -24px;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-weight: 800;
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+  color: #f5f3ff;
+  background: rgba(9, 13, 24, 0.94);
+  border: 2px solid rgba(196, 181, 253, 0.5);
+}
+
+.roulette-hub.red {
+  color: #fecdd3;
+  border-color: rgba(244, 63, 94, 0.6);
+}
+
+.roulette-hub.black {
+  color: #e2e8f0;
+}
+
+.roulette-hub.green {
+  color: #a7f3d0;
+  border-color: rgba(52, 211, 153, 0.6);
+}
+
+.roulette-hub.landed {
+  animation: hubPop 0.45s ease;
+}
+
+@keyframes hubPop {
+  0% {
+    transform: scale(0.7);
+  }
+  60% {
+    transform: scale(1.12);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+.roulette-pointer {
+  position: absolute;
+  top: 8px;
+  left: 50%;
+  margin-left: -6px;
+  width: 0;
+  height: 0;
+  border-left: 6px solid transparent;
+  border-right: 6px solid transparent;
+  border-top: 10px solid #f5f3ff;
+  z-index: 2;
+}
+
+.hand .card.deal {
+  animation: cardDeal 0.3s cubic-bezier(0.2, 0.8, 0.3, 1.15);
+}
+
+@keyframes cardDeal {
+  from {
+    opacity: 0;
+    transform: translate(24px, -16px) rotate(10deg) scale(0.86);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* ---------------------------------------------------------------- D.R */
+
+.dawsy-card {
+  max-width: 480px;
+}
+
+#casino-panel .dawsy-card {
+  max-width: 480px;
+}
+
+.dawsy-hud {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.dawsy-stage {
+  position: relative;
+  width: 100%;
+  max-width: 420px;
+  margin: 0 auto;
+  border-radius: 14px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  background: #0b1220;
+  aspect-ratio: 420 / 600;
+}
+
+.dawsy-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.dawsy-overlay {
+  position: absolute;
+  inset: 0;
+  display: none;
+  place-items: center;
+  padding: 16px;
+  text-align: center;
+  background: rgba(4, 8, 18, 0.62);
+  backdrop-filter: blur(2px);
+}
+
+.dawsy-overlay.show {
+  display: grid;
+}
+
+.dawsy-over {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+
+.dawsy-over-title {
+  font-size: 34px;
+  font-weight: 800;
+  color: #fecaca;
+  text-shadow: 0 4px 18px rgba(244, 63, 94, 0.6);
+  animation: dawsySplat 0.4s cubic-bezier(0.2, 1.6, 0.4, 1);
+}
+
+.dawsy-over-sub {
+  font-size: 13px;
+  color: var(--muted);
+  line-height: 1.45;
+}
+
+@keyframes dawsySplat {
+  from {
+    transform: scale(1.8) rotate(-8deg);
+    opacity: 0;
+  }
+  to {
+    transform: scale(1) rotate(0);
+    opacity: 1;
+  }
+}
+
+.dawsy-controls {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+
+.dawsy-row {
+  display: flex;
+  gap: 6px;
+}
+
+.dawsy-btn {
+  width: 54px;
+  height: 44px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: rgba(9, 13, 24, 0.8);
+  color: #ddd6fe;
+  font-size: 16px;
+  font-weight: 700;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.dawsy-btn:active {
+  transform: translateY(1px);
+  background: rgba(139, 92, 246, 0.3);
+}
+
+.dawsy-entry {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.dawsy-entry .leader-who {
+  flex: 1;
+}
+
+.dawsy-entry .history-net {
+  white-space: nowrap;
+}

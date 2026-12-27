@@ -845,7 +845,7 @@ app.post('/api/casino/coinflip', requireAuth, (req, res) => {
   const wager = placeWager(req, res);
   if (wager === null) return;
   const choice = (req.body || {}).choice === 'tails' ? 'tails' : 'heads';
-  const win = crypto.randomInt(100) < 48;
+  const win = crypto.randomInt(100) < 45;
   const landed = win ? choice : choice === 'heads' ? 'tails' : 'heads';
   settle(req, res, {
     game: 'coinflip',
@@ -866,7 +866,7 @@ app.post('/api/casino/dice', requireAuth, (req, res) => {
     game: 'dice',
     wager,
     win,
-    multiplier: 1.98,
+    multiplier: 1.9,
     detail: { direction, roll, label: `Rolled ${roll}` },
   });
 });
@@ -878,7 +878,7 @@ app.post('/api/casino/slots', requireAuth, (req, res) => {
   let multiplier = 0;
   let result = 'Three of a kind';
   if (reels[0] === reels[1] && reels[1] === reels[2]) {
-    multiplier = 8;
+    multiplier = 6;
   } else if (reels[0] === reels[1] || reels[1] === reels[2] || reels[0] === reels[2]) {
     multiplier = 1.2;
     result = 'Two of a kind';
@@ -902,8 +902,10 @@ app.post('/api/casino/slots', requireAuth, (req, res) => {
 const MINES_TILES = 25;
 const CRASH_GROWTH = 1.07;
 const PLINKO_ROWS = 12;
-const PLINKO_MULTIPLIERS = [10, 3, 1.6, 1.4, 1.1, 1, 0.5, 1, 1.1, 1.4, 1.6, 3, 10];
+const PLINKO_MULTIPLIERS = [9, 3, 1.6, 1.4, 1.1, 0.8, 0.5, 0.8, 1.1, 1.4, 1.6, 3, 9];
 const ROULETTE_RED = new Set([1, 3, 5, 7, 9, 12, 14, 16, 18, 19, 21, 23, 25, 27, 30, 32, 34, 36]);
+// 0 to 36, plus 00 at index 37.
+const ROULETTE_SLOTS = 38;
 
 function payShards(userId, amount) {
   if (amount > 0) db.prepare('UPDATE users SET shards = shards + ? WHERE id = ?').run(amount, userId);
@@ -993,12 +995,12 @@ function minesMultiplier(mineCount, revealed) {
   for (let i = 0; i < revealed; i += 1) {
     multiplier *= (MINES_TILES - i) / (MINES_TILES - mineCount - i);
   }
-  return Math.floor(multiplier * 0.99 * 100) / 100;
+  return Math.floor(multiplier * 0.95 * 100) / 100;
 }
 
 function crashPoint() {
   const roll = crypto.randomInt(1_000_000) / 1_000_000;
-  return Math.max(1, Math.floor((0.97 / (1 - roll)) * 100) / 100);
+  return Math.max(1, Math.floor((0.92 / (1 - roll)) * 100) / 100);
 }
 
 function crashMultiplier(startedAt, now) {
@@ -1074,7 +1076,7 @@ app.post('/api/casino/roulette', requireAuth, (req, res) => {
   const wager = placeWager(req, res);
   if (wager === null) return;
 
-  const spin = crypto.randomInt(37);
+  const spin = crypto.randomInt(ROULETTE_SLOTS);
   const red = ROULETTE_RED.has(spin);
   let win = false;
   let multiplier = 2;
@@ -1105,6 +1107,7 @@ app.post('/api/casino/roulette', requireAuth, (req, res) => {
     bet,
     number: bet === 'number' ? picked : null,
     spin,
+    spinLabel: spin === 37 ? '00' : String(spin),
     red,
     win,
     multiplier,
@@ -1322,7 +1325,7 @@ app.post('/api/casino/blackjack/start', requireAuth, (req, res) => {
     let payout = 0;
     let result = 'lose';
     if (playerTotal === 21 && dealerTotal !== 21) {
-      payout = Math.floor(wager * 2.5);
+      payout = Math.floor(wager * 2.2);
       result = 'blackjack';
     } else if (playerTotal === 21) {
       payout = wager;
@@ -1413,7 +1416,7 @@ app.post('/api/casino/blackjack/stand', requireAuth, (req, res) => {
   let result = 'lose';
 
   if (dealerTotal > 21 || playerTotal > dealerTotal) {
-    payout = row.wager * 2;
+    payout = Math.floor(row.wager * 1.9);
     result = 'win';
   } else if (playerTotal === dealerTotal) {
     payout = row.wager;
@@ -1636,6 +1639,91 @@ app.get('/api/casino/open', requireAuth, (req, res) => {
     });
   }
   res.json({ game: null });
+});
+
+// ---------------------------------------------------------------------------
+// D.R — Dawsy Road. A free daily high-score game.
+// The top score of each UTC day wins 25,000 shards.
+// ---------------------------------------------------------------------------
+
+const DAWSY_PRIZE = 25000;
+const DAWSY_MAX_SCORE = 50000;
+
+function dawsyLeaders(day, limit = 10) {
+  return db
+    .prepare(
+      `SELECT s.user_id AS id, u.username, u.banner, u.avatar, u.ring, u.role, s.score, s.updated_at AS at
+       FROM dawsy_scores s JOIN users u ON u.id = s.user_id
+       WHERE s.day = ? AND u.banned = 0
+       ORDER BY s.score DESC, s.updated_at ASC, s.id ASC
+       LIMIT ?`
+    )
+    .all(day, limit)
+    .map((row, index) => ({ ...row, rank: index + 1 }));
+}
+
+// Pay the top score of the last UTC day that has fully ended. Paid once a day.
+function settleDawsyPrizes(now = Date.now()) {
+  const day = casinoDayKey(now - CASINO_DAY);
+  if (db.prepare('SELECT 1 FROM dawsy_prize_days WHERE day = ?').get(day)) return;
+  const top = dawsyLeaders(day, 1)[0];
+  if (!top) return;
+  const paidAt = Date.now();
+  db.exec('BEGIN');
+  try {
+    db.prepare(
+      'INSERT INTO dawsy_prize_days (day, user_id, username, score, amount, paid_at) VALUES (?, ?, ?, ?, ?, ?)'
+    ).run(day, top.id, top.username, top.score, DAWSY_PRIZE, paidAt);
+    payShards(top.id, DAWSY_PRIZE);
+    audit(
+      null,
+      'dawsy.prize',
+      { id: top.id, username: top.username },
+      `Dawsy Road daily prize for ${day}: @${top.username} scored ${top.score} and got ◈ ${DAWSY_PRIZE}.`
+    );
+    db.exec('COMMIT');
+  } catch (error) {
+    db.exec('ROLLBACK');
+    logger.error('dawsy prize payout failed', error);
+  }
+}
+
+function dawsyBoard(day, userId) {
+  const mine = db.prepare('SELECT score FROM dawsy_scores WHERE day = ? AND user_id = ?').get(day, userId);
+  const last = db
+    .prepare('SELECT day, user_id AS id, username, score, amount FROM dawsy_prize_days ORDER BY day DESC LIMIT 1')
+    .get();
+  return {
+    day,
+    prize: DAWSY_PRIZE,
+    nextAt: (Math.floor(Date.now() / CASINO_DAY) + 1) * CASINO_DAY,
+    scores: dawsyLeaders(day, 10),
+    you: mine ? mine.score : 0,
+    last: last || null,
+  };
+}
+
+app.get('/api/casino/dawsy', requireAuth, (req, res) => {
+  settleDawsyPrizes();
+  res.json(dawsyBoard(casinoDayKey(Date.now()), req.user.id));
+});
+
+app.post('/api/casino/dawsy/score', requireAuth, (req, res) => {
+  const score = Number((req.body || {}).score);
+  if (!Number.isInteger(score) || score < 1 || score > DAWSY_MAX_SCORE) {
+    return res.status(400).json({ error: `Send a whole score between 1 and ${DAWSY_MAX_SCORE}.` });
+  }
+  const day = casinoDayKey(Date.now());
+  const prev = db.prepare('SELECT score FROM dawsy_scores WHERE day = ? AND user_id = ?').get(day, req.user.id);
+  const newBest = !prev || score > prev.score;
+  if (newBest) {
+    db.prepare(
+      `INSERT INTO dawsy_scores (day, user_id, username, score, updated_at) VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT(day, user_id) DO UPDATE SET score = excluded.score, username = excluded.username, updated_at = excluded.updated_at`
+    ).run(day, req.user.id, req.user.username, score, Date.now());
+  }
+  settleDawsyPrizes();
+  res.json({ ...dawsyBoard(day, req.user.id), newBest });
 });
 
 // ---------------------------------------------------------------------------
@@ -2239,10 +2327,11 @@ app.post('/api/shop/auction/skip', requireRank('cocreator'), (req, res) => {
 });
 
 // Settle the old hour and open the new one even when nobody is on the site.
-// Also pay the daily casino prizes when a UTC day ends.
+// Also pay the daily casino prizes and the Dawsy Road prize when a UTC day ends.
 try {
   ensureAuction();
   settleCasinoPrizes();
+  settleDawsyPrizes();
 } catch (error) {
   logger.error('auction boot failed', error);
 }
@@ -2250,6 +2339,7 @@ setInterval(() => {
   try {
     ensureAuction();
     settleCasinoPrizes();
+    settleDawsyPrizes();
   } catch (error) {
     logger.error('auction timer failed', error);
   }
