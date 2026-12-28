@@ -68,6 +68,9 @@ const state = {
   aiAbort: null,
   forgeBrief: null,
   forgeText: '',
+  scenarioBrief: null,
+  scenarioText: '',
+  openScenario: null,
   library: [],
   libraryLoaded: false,
   openCharacter: null,
@@ -3947,6 +3950,9 @@ function loadAiState() {
     if (!state.aiCharacter) state.aiLog = [];
     if (saved.brief && typeof saved.brief === 'object') state.forgeBrief = saved.brief;
     if (typeof saved.forgeText === 'string') state.forgeText = saved.forgeText;
+    if (saved.scenarioBrief && typeof saved.scenarioBrief === 'object') state.scenarioBrief = saved.scenarioBrief;
+    if (typeof saved.scenarioText === 'string') state.scenarioText = saved.scenarioText;
+    if (saved.openScenario && typeof saved.openScenario.id === 'number') state.openScenario = saved.openScenario;
     if (saved.openCharacter && typeof saved.openCharacter.id === 'number') state.openCharacter = saved.openCharacter;
   } catch {
     /* storage can be blocked */
@@ -3963,6 +3969,9 @@ function saveAiState() {
         character: state.aiCharacter,
         brief: state.forgeBrief,
         forgeText: state.forgeText,
+        scenarioBrief: state.scenarioBrief,
+        scenarioText: state.scenarioText,
+        openScenario: state.openScenario,
         openCharacter: state.openCharacter,
       })
     );
@@ -4131,7 +4140,7 @@ async function renderAi() {
       <div>
         <div class="eyebrow">Built in</div>
         <h1>AI</h1>
-        <p>Talk to your saved characters, or write new ones in the Character Forge.</p>
+        <p>Talk to your saved characters and scenarios, or write new ones in the Forges.</p>
       </div>
       <div class="head-actions">
         <span class="pill">${state.aiStatus && state.aiStatus.ready ? 'Models online' : state.aiStatus && state.aiStatus.characterReady ? 'Character chat online' : 'Key needed'}</span>
@@ -4141,6 +4150,7 @@ async function renderAi() {
       <div class="mod-tabs">
         <button data-action="ai-tab" data-tab="chat" class="${state.aiTab === 'chat' ? 'active' : ''}">Character AI</button>
         <button data-action="ai-tab" data-tab="forge" class="${state.aiTab === 'forge' ? 'active' : ''}">Character Forge</button>
+        <button data-action="ai-tab" data-tab="scenario" class="${state.aiTab === 'scenario' ? 'active' : ''}">Scenario Forge</button>
       </div>
       <div id="ai-body"></div>
     </div>
@@ -4152,8 +4162,9 @@ async function renderAi() {
 function renderAiBody() {
   const box = $('#ai-body');
   if (!box) return;
-  box.innerHTML = state.aiTab === 'forge' ? forgeHtml() : characterChatHtml();
+  box.innerHTML = state.aiTab === 'forge' ? forgeHtml() : state.aiTab === 'scenario' ? scenarioHtml() : characterChatHtml();
   if (state.aiTab === 'forge') attachForge();
+  else if (state.aiTab === 'scenario') attachScenarioForge();
   else attachCharacterChat();
 }
 
@@ -4191,14 +4202,17 @@ function aiModelSelectHtml() {
 // Pick a saved character to talk to.
 function aiCharacterSelectHtml() {
   const active = state.aiCharacter ? state.aiCharacter.id : '';
-  const names = state.library.map(
-    (item) => `<option value="${item.id}" ${String(item.id) === String(active) ? 'selected' : ''}>${esc(item.name)}</option>`
-  );
+  const group = (label, kind) => {
+    const options = libraryOf(kind).map(
+      (item) => `<option value="${item.id}" ${String(item.id) === String(active) ? 'selected' : ''}>${esc(item.name)}</option>`
+    );
+    return options.length ? `<optgroup label="${label}">${options.join('')}</optgroup>` : '';
+  };
   return `<label class="ai-model">
     <span class="tiny faint">Chat as</span>
     <select class="input input-sm" data-ai-character aria-label="Chat as a character">
       <option value="" ${active === '' ? 'selected' : ''}>Pick a character</option>
-      ${names.join('')}
+      ${group('Characters', 'character')}${group('Scenarios', 'scenario')}
     </select>
   </label>`;
 }
@@ -4240,7 +4254,7 @@ function characterChatHtml() {
         <button class="btn btn-sm btn-ghost" data-action="ai-clear" ${state.aiLog.length ? '' : 'disabled'}>Clear chat</button>
       </div>
     </div>
-    <div class="ai-as">Talking as <b>${esc(as.name)}</b>. This chat stays in character until you pick another.</div>
+    <div class="ai-as">${libraryOf('scenario').some((item) => item.id === as.id) ? 'Playing' : 'Talking as'} <b>${esc(as.name)}</b>. This chat stays in character until you pick another.</div>
     <div class="ai-log" id="ai-log">${aiLogHtml()}</div>
     <form class="ai-composer" id="ai-form">
       <textarea class="input" id="ai-input" rows="2" maxlength="4000" placeholder="Write to ${esc(as.name)}… Enter sends, Shift+Enter makes a new line." ${state.aiBusy ? 'disabled' : ''}></textarea>
@@ -4271,7 +4285,8 @@ function aiLogHtml() {
         : entry.role === 'assistant'
           ? live
             ? `<p id="ai-live">${esc(entry.content || (entry.pictureBusy ? 'Making picture…' : 'Thinking…'))}</p>`
-            : aiFormat(entry.content)
+            // Actions stay in italics and keep their asterisks on screen.
+            : aiFormat(entry.content).replace(/<i>(.*?)<\/i>/g, '<i>*$1*</i>')
           : `<p>${esc(entry.content)}</p>`;
       return `<div class="ai-msg ${entry.role}">
         <div class="ai-who">${entry.role === 'user' ? 'You' : esc(characterInitials(state.aiCharacter.name))}</div>
@@ -4491,6 +4506,129 @@ function forgeOutputHtml() {
   </section>`;
 }
 
+function scenarioHtml() {
+  const status = state.aiStatus || {};
+  if (!status.ready && !status.characterReady) return aiSetupHtml();
+  const brief = state.scenarioBrief || {};
+  const line = (name, label, placeholder) =>
+    `<label class="field">
+      <span>${label}</span>
+      <input class="input" name="${name}" maxlength="200" value="${esc(brief[name] || '')}" placeholder="${esc(placeholder)}" />
+    </label>`;
+  const area = (name, label, placeholder) =>
+    `<label class="field">
+      <span>${label}</span>
+      <textarea class="input" name="${name}" rows="3" maxlength="1200" placeholder="${esc(placeholder)}">${esc(brief[name] || '')}</textarea>
+    </label>`;
+  const saved = state.openScenario;
+  const done = state.scenarioText && !state.aiBusy;
+
+  const form = `<form class="panel forge-form" id="scenario-form">
+    <div class="eyebrow">The scenario</div>
+    <p class="tiny faint" style="margin:0 0 12px">Set up a scene with several characters. Anything you leave blank gets invented.</p>
+    <div class="forge-grid">
+      ${line('name', 'Title', 'Leave blank to invent one')}
+      ${line('setting', 'Setting and genre', 'Space station noir, high fantasy, modern crime')}
+      ${line('tone', 'Tone', 'Tense, cozy, comic, romantic')}
+      ${line('role', 'Your role', 'New crew member, detective, yourself')}
+    </div>
+    ${area('premise', 'What is happening', 'A card game goes wrong when the station loses power.')}
+    ${area('cast', 'Characters', 'A nervous dealer, a smuggler who owes money, her older brother…')}
+    <div class="forge-foot">
+      <label class="ai-model">
+        <span class="tiny faint">Cast size</span>
+        <select class="input input-sm" name="count">
+          ${[2, 3, 4, 5, 6].map((n) => `<option value="${n}" ${String(n) === String(brief.count || 3) ? 'selected' : ''}>${n} characters</option>`).join('')}
+        </select>
+      </label>
+      <div class="ai-bar-actions">
+        ${state.aiBusy ? '<button type="button" class="btn btn-sm btn-ghost" data-action="ai-stop">Stop</button>' : ''}
+        <button class="btn btn-primary" type="submit" ${state.aiBusy ? 'disabled' : ''}>Forge scenario</button>
+      </div>
+    </div>
+  </form>`;
+
+  const output = `<section class="panel ai-output">
+    <div class="ai-output-head">
+      <div class="eyebrow">${saved ? `Saved · ${esc(saved.name)}` : 'Scenario'}</div>
+      <div class="ai-bar-actions">
+        ${
+          saved
+            ? '<button class="btn btn-sm btn-primary" data-action="scenario-play">Play scenario</button>'
+            : `<button class="btn btn-sm btn-primary" data-action="scenario-save" ${done ? '' : 'disabled'}>Save to library</button>`
+        }
+        <button class="btn btn-sm btn-ghost" data-action="scenario-clear" ${done ? '' : 'disabled'}>Clear</button>
+      </div>
+    </div>
+    <div class="ai-sheet" id="forge-text">${state.scenarioText ? aiFormat(state.scenarioText) : '<p class="faint">Forging…</p>'}</div>
+  </section>`;
+
+  return `${form}
+    ${libraryHtml('scenario')}
+    ${state.scenarioText || state.aiBusy ? output : ''}`;
+}
+
+function attachScenarioForge() {
+  const form = $('#scenario-form');
+  if (!form) return;
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    if (state.aiBusy) return;
+    state.scenarioBrief = { ...Object.fromEntries(new FormData(form)), kind: 'scenario' };
+    forgeScenario();
+  });
+}
+
+async function forgeScenario() {
+  state.aiBusy = true;
+  state.scenarioText = '';
+  state.openScenario = null;
+  saveAiState();
+  renderAiBody();
+  const target = $('#forge-text');
+  if (target) target.classList.add('streaming');
+  await runAiStream({ kind: 'scenario', model: currentModel(), brief: state.scenarioBrief }, (delta) => {
+    state.scenarioText += delta;
+    if (target) target.textContent = state.scenarioText;
+  });
+  if (!state.scenarioText) toast('The model sent nothing. Try again.', 'error');
+  saveAiState();
+  if (state.view === 'ai') renderAiBody();
+}
+
+async function saveScenario() {
+  if (!state.scenarioText || state.aiBusy) return;
+  const title = state.scenarioText.match(/^##\s*Title\s*\n+(.+)$/im);
+  const name = ((state.scenarioBrief || {}).name || (title && title[1]) || 'Untitled scenario')
+    .replace(/[*_`#]/g, '')
+    .trim()
+    .slice(0, 80);
+  try {
+    const data = await api('/characters', {
+      method: 'POST',
+      body: { name, body: state.scenarioText, brief: { ...state.scenarioBrief, kind: 'scenario' } },
+    });
+    const { id, createdAt, updatedAt } = data.character;
+    state.openScenario = { id, name: data.character.name };
+    state.library.unshift({ id, name: data.character.name, kind: 'scenario', portrait: '', createdAt, updatedAt });
+    saveAiState();
+    renderAiBody();
+    toast(`Saved “${data.character.name}” to your library.`, 'success');
+  } catch (error) {
+    toast(error.message, 'error');
+  }
+}
+
+// Open the chat on the saved scenario, with a fresh log.
+function playScenario() {
+  if (!state.openScenario || state.aiBusy) return;
+  state.aiCharacter = { id: state.openScenario.id, name: state.openScenario.name };
+  state.aiLog = [];
+  state.aiTab = 'chat';
+  saveAiState();
+  renderAi();
+}
+
 // Make a portrait with AI Horde. The picture is saved on the server, so it
 // stays after a restart. The page asks for the job every two seconds.
 function setPortraitNote(text) {
@@ -4576,27 +4714,32 @@ async function loadLibrary() {
     saveAiState();
   }
   const list = $('#library-list');
-  if (list) list.innerHTML = libraryListHtml();
+  if (list) list.innerHTML = libraryListHtml(state.aiTab === 'scenario' ? 'scenario' : 'character');
 }
 
-function libraryHtml() {
+function libraryOf(kind) {
+  return state.library.filter((item) => (item.kind || 'character') === kind);
+}
+
+function libraryHtml(kind = 'character') {
   return `<section class="panel ai-library">
     <div class="ai-library-head">
       <div class="eyebrow">Your library</div>
-      <span class="pill">${state.library.length} saved</span>
+      <span class="pill">${libraryOf(kind).length} saved</span>
     </div>
-    <div id="library-list">${libraryListHtml()}</div>
+    <div id="library-list">${libraryListHtml(kind)}</div>
   </section>`;
 }
 
-function libraryListHtml() {
+function libraryListHtml(kind = 'character') {
   if (!state.libraryLoaded) return '<div class="tiny faint">Loading…</div>';
-  if (!state.library.length) {
-    return '<div class="tiny faint">No saved characters yet. Forge one, then press Save to library.</div>';
+  if (!libraryOf(kind).length) {
+    return `<div class="tiny faint">No saved ${kind}s yet. Forge one, then press Save to library.</div>`;
   }
-  return `<div class="library-list">${state.library
+  const current = kind === 'scenario' ? state.openScenario : state.openCharacter;
+  return `<div class="library-list">${libraryOf(kind)
     .map((item) => {
-      const open = state.openCharacter && state.openCharacter.id === item.id;
+      const open = current && current.id === item.id;
       return `<div class="library-row ${open ? 'active' : ''}">
         <button class="library-open" data-action="char-open" data-id="${item.id}">
           <span class="name">${esc(item.name)}</span>
@@ -4642,6 +4785,16 @@ async function saveCharacter() {
 async function openCharacter(id) {
   try {
     const data = await api(`/characters/${id}`);
+    if (data.character.brief && data.character.brief.kind === 'scenario') {
+      state.scenarioText = data.character.body;
+      state.scenarioBrief = data.character.brief;
+      state.openScenario = { id: data.character.id, name: data.character.name };
+      saveAiState();
+      renderAiBody();
+      const sheet = $('.ai-output');
+      if (sheet) sheet.scrollIntoView({ block: 'start' });
+      return;
+    }
     state.forgeText = data.character.body;
     state.forgeBrief = data.character.brief || state.forgeBrief;
     state.openCharacter = {
@@ -4661,9 +4814,9 @@ async function openCharacter(id) {
 }
 
 function renameCharacter(id, current) {
-  openModal(`<div class="modal" role="dialog" aria-modal="true" aria-label="Rename character">
+  openModal(`<div class="modal" role="dialog" aria-modal="true" aria-label="Rename">
     <div class="modal-head">
-      <h3>Rename character</h3>
+      <h3>Rename</h3>
       <button class="icon-btn" data-action="close-modal" aria-label="Close">✕</button>
     </div>
     <div class="modal-body">
@@ -4681,7 +4834,7 @@ function renameCharacter(id, current) {
   $('#rename-save').addEventListener('click', async () => {
     const name = input.value.trim();
     if (!name) {
-      toast('Give the character a name first.', 'error');
+      toast('Give it a name first.', 'error');
       return;
     }
     try {
@@ -4692,6 +4845,7 @@ function renameCharacter(id, current) {
         item.updatedAt = data.character.updatedAt;
       }
       if (state.openCharacter && state.openCharacter.id === id) state.openCharacter.name = data.character.name;
+      if (state.openScenario && state.openScenario.id === id) state.openScenario.name = data.character.name;
       if (state.aiCharacter && state.aiCharacter.id === id) state.aiCharacter.name = data.character.name;
       closeModal();
       renderAiBody();
@@ -4703,18 +4857,19 @@ function renameCharacter(id, current) {
 }
 
 function deleteCharacter(id, name) {
-  confirmDialog('Delete character', `This deletes “${name}” from your library. This cannot be undone.`, async () => {
+  confirmDialog('Delete from library', `This deletes “${name}” from your library. This cannot be undone.`, async () => {
     try {
       await api(`/characters/${id}`, { method: 'DELETE' });
       state.library = state.library.filter((entry) => entry.id !== id);
       if (state.openCharacter && state.openCharacter.id === id) state.openCharacter = null;
+      if (state.openScenario && state.openScenario.id === id) state.openScenario = null;
       if (state.aiCharacter && state.aiCharacter.id === id) {
         state.aiCharacter = null;
         state.aiLog = [];
       }
       saveAiState();
       renderAiBody();
-      toast('Character deleted.', 'success');
+      toast('Deleted.', 'success');
     } catch (error) {
       toast(error.message, 'error');
     }
@@ -5924,7 +6079,7 @@ document.addEventListener('click', async (event) => {
   }
 
   if (action === 'ai-tab') {
-    state.aiTab = actionButton.dataset.tab === 'forge' ? 'forge' : 'chat';
+    state.aiTab = ['forge', 'scenario'].includes(actionButton.dataset.tab) ? actionButton.dataset.tab : 'chat';
     $$('[data-action="ai-tab"]').forEach((button) => {
       button.classList.toggle('active', button.dataset.tab === state.aiTab);
     });
@@ -5965,6 +6120,24 @@ document.addEventListener('click', async (event) => {
   if (action === 'forge-clear') {
     state.forgeText = '';
     state.openCharacter = null;
+    saveAiState();
+    renderAiBody();
+    return;
+  }
+
+  if (action === 'scenario-save') {
+    saveScenario();
+    return;
+  }
+
+  if (action === 'scenario-play') {
+    playScenario();
+    return;
+  }
+
+  if (action === 'scenario-clear') {
+    state.scenarioText = '';
+    state.openScenario = null;
     saveAiState();
     renderAiBody();
     return;
@@ -6011,7 +6184,7 @@ document.addEventListener('change', async (event) => {
     state.aiCharacter = item ? { id: item.id, name: item.name } : null;
     saveAiState();
     renderAiBody();
-    if (item) toast(`Now talking as ${item.name}.`, 'success');
+    if (item) toast(`Now chatting with ${item.name}.`, 'success');
     return;
   }
 

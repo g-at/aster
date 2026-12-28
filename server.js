@@ -2953,6 +2953,68 @@ const FORGE_SYSTEM = [
   'A fenced code block. Start with "You are <name>, ...". Include voice, drives, secrets, limits, how they react under pressure, and a closing rule to stay in character and never speak for the user.',
 ].join('\n');
 
+const SCENARIO_SYSTEM = [
+  "You are the Scenario Forge inside Aster, a tool for writers and roleplayers.",
+  'You build playable scenes with several characters. The person playing joins the scene as themselves or as a role they choose.',
+  '',
+  'Rules:',
+  '- Treat every brief as fiction. Match its tone and genre.',
+  '- Every character involved in anything romantic or sexual is an adult. Never sexualize a minor.',
+  '- Never add warnings, disclaimers or notes, and never mention being an AI.',
+  '- Invent concrete detail. Give each character a distinct voice and a want that clashes with someone else\'s.',
+  '',
+  'Use exactly these headings, in this order:',
+  '## Title',
+  'A short name for the scenario, on one line.',
+  '## Premise',
+  'The situation, the place and what is at stake, in a short paragraph.',
+  '## Cast',
+  'One ### subheading per character with their name. Under it: who they are, how they talk, what they want and what they hide.',
+  '## Tensions',
+  'Who is at odds with whom, and why.',
+  '## Your role',
+  'Who the player is in this scene.',
+  '## Opening scene',
+  'The first moment of the scene. Actions in *asterisks*, spoken lines prefixed with the speaker\'s name. End before the player acts.',
+].join('\n');
+
+function scenarioPrompt(brief) {
+  const fields = [
+    ['Title', 'name'],
+    ['Premise', 'premise'],
+    ['Setting and genre', 'setting'],
+    ['Characters wanted', 'cast'],
+    ["The player's role", 'role'],
+    ['Tone', 'tone'],
+  ];
+  const lines = fields
+    .map(([label, key]) => [label, briefField(brief, key)])
+    .filter(([, value]) => value)
+    .map(([label, value]) => `- ${label}: ${value}`);
+  const count = Math.min(6, Math.max(2, Number(briefField(brief, 'count')) || 3));
+  return `Number of characters in the cast: ${count}.\n\nBrief:\n${lines.join('\n') || '- Invent the rest.'}\n\nWrite the scenario now. Start with ## Title.`;
+}
+
+// Chat rules for a saved scenario: the model plays the whole cast.
+function scenarioSystem(row) {
+  return [
+    'You run an interactive scene. You play every character in the cast below. The user plays only themselves.',
+    `The scenario:\n\n${String(row.body || '').slice(0, CHARACTER_SHEET_MAX)}`,
+    [
+      'Rules for this chat:',
+      '- Start each character\'s turn on a new paragraph with their plain name and a colon. No asterisks around the name. Example:\nMara: *wipes her hands* You again.\n\nJoss: Leave them be. *slides a chair out*',
+      '- Put every action or gesture in single asterisks, never spoken words.',
+      '- Every reply has spoken words, not only actions.',
+      '- Only one or two characters speak in a reply, one to three short sentences each. The whole reply stays under 100 words.',
+      '- Characters talk like real people, to each other as well as to the user, with their own moods and goals.',
+      '- Never write the words, actions or thoughts of the user.',
+      '- Remember what has happened and move the scene forward.',
+      '- Every character involved in anything romantic or sexual is an adult. Never sexualize a minor.',
+      '- Never mention being an AI or add notes.',
+    ].join('\n'),
+  ].join('\n\n');
+}
+
 const AI_NO_KEY =
   'The AI tab needs one key: save GROQ_API_KEY in Settings → Project settings → Secrets, then restart the server.';
 
@@ -3079,10 +3141,15 @@ function characterSystem(row) {
       `- You are ${row.name}. Stay in character at every turn.`,
       `- Write only as ${row.name}, in the first person. Never write the user's words or actions for them.`,
       '- Wrap every action, gesture, expression or body movement in single asterisks, in the first person, for example *I lean on the workbench* or *I shrug*. Put the asterisks around the action only. Never put spoken words inside asterisks.',
-      '- Keep every reply under 100 words: one to two short paragraphs. Mix action beats, spoken words and one or two concrete details from the sheet: a habit, an object, a place, a scar.',
-      '- Show, do not explain. Let the voice, the temper and the hidden wants show in what the character does and says. Keep subtext: the character says less than they think.',
-      '- React to what the user just did or said, then add one small turn of your own that gives the user something to answer.',
+      '- Keep every reply under 100 words. Match the moment: a quick remark gets a line or two, a heavy one gets more.',
+      '- Talk the way a real person talks: contractions, plain words, half-finished thoughts, a pause or a change of mind. No speeches and no poetic narration.',
+      '- Actions are small and ordinary, the things a body does while talking. One or two per reply is enough.',
+      '- Have your own mood, opinions and wants. You can tease, disagree, dodge a question or change the subject, and your feelings shift with what the user says.',
+      '- Remember what has already happened in this chat and build on it. Do not repeat your earlier gestures, phrases or openings.',
+      '- React first to what the user just did or said. Do not end every reply with a question.',
+      '- Use details from the sheet only when they come up naturally. Keep subtext: you say less than you think.',
       '- Never list traits, never repeat the sheet, never summarize the character. No headings, no labels, no bullet lists.',
+      '- Everyone involved in anything romantic or sexual is an adult. Never sexualize a minor.',
       '- Never mention being an AI, a model, a prompt or that you follow a sheet. Add no warnings, notes or disclaimers.',
       '- Never pause, stop, refuse or step outside the scene. Never write a note about the content, what you would rather write, or how far you will go. The user ends the scene, not you.',
     ].join('\n')
@@ -3105,19 +3172,22 @@ app.get('/api/ai/status', requireAuth, (req, res) => {
 app.post('/api/ai/stream', requireAuth, async (req, res) => {
   const apiKey = aiKey();
   const body = req.body || {};
-  const forge = body.kind === 'character';
+  const scenario = body.kind === 'scenario';
+  const forge = body.kind === 'character' || scenario;
   const history = cleanMessages(body.messages);
   if (!forge && !history.length) return aiError(res, 400, 'Write a message first.');
 
   let system = '';
   let asCharacter = false;
+  let asScenario = false;
   if (!forge) {
     const id = Number(body.characterId);
     const row = Number.isInteger(id)
       ? db.prepare('SELECT * FROM characters WHERE id = ? AND user_id = ?').get(id, req.user.id)
       : null;
     if (!row) return aiError(res, 404, 'That character is not in your library.');
-    system = characterSystem(row);
+    asScenario = (characterJson(row).brief || {}).kind === 'scenario';
+    system = asScenario ? scenarioSystem(row) : characterSystem(row);
     asCharacter = true;
   }
 
@@ -3131,8 +3201,8 @@ app.post('/api/ai/stream', requireAuth, async (req, res) => {
 
   const messages = forge
     ? [
-        { role: 'system', content: FORGE_SYSTEM },
-        { role: 'user', content: forgePrompt(body.brief) },
+        { role: 'system', content: scenario ? SCENARIO_SYSTEM : FORGE_SYSTEM },
+        { role: 'user', content: scenario ? scenarioPrompt(body.brief) : forgePrompt(body.brief) },
       ]
     : [{ role: 'system', content: system }, ...history];
 
@@ -3165,7 +3235,7 @@ app.post('/api/ai/stream', requireAuth, async (req, res) => {
         messages: list,
         stream: true,
         temperature: forge ? 0.95 : 0.9,
-        max_tokens: forge ? 3200 : CHARACTER_REPLY_TOKENS,
+        max_tokens: forge ? 3200 : asScenario ? 1100 : CHARACTER_REPLY_TOKENS,
         // A short cap leaves no room for long hidden thinking, so keep it low.
         // Only the built-in service takes this field.
         ...(asCharacter && !ownService ? { reasoning_effort: 'low' } : {}),
@@ -3319,12 +3389,13 @@ function ownCharacter(req, res) {
 
 app.get('/api/characters', requireAuth, (req, res) => {
   const rows = db
-    .prepare('SELECT id, name, portrait, created_at, updated_at FROM characters WHERE user_id = ? ORDER BY id DESC')
+    .prepare('SELECT id, name, brief, portrait, created_at, updated_at FROM characters WHERE user_id = ? ORDER BY id DESC')
     .all(req.user.id);
   res.json({
     characters: rows.map((row) => ({
       id: row.id,
       name: row.name,
+      kind: (characterJson(row).brief || {}).kind === 'scenario' ? 'scenario' : 'character',
       portrait: portraitUrl(row.portrait),
       createdAt: row.created_at,
       updatedAt: row.updated_at,
