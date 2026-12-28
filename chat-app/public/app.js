@@ -95,7 +95,7 @@ function avatar(user, size = 'md') {
   if (photo) {
     return `<span class="avatar avatar-${size} avatar-photo${ringClass}" style="background-image:url('${esc(photo)}')${ringStyle}" title="${name}"></span>`;
   }
-  return `<span class="avatar avatar-${size}${ringClass}" style="background:linear-gradient(135deg,#7c5cff,#22d3ee);--glow:#7c5cff${ringStyle}" title="${name}">${initial}</span>`;
+  return `<span class="avatar avatar-${size}${ringClass}" style="background:linear-gradient(135deg,#ff7a59,#ffc15e);--glow:#ff7a59${ringStyle}" title="${name}">${initial}</span>`;
 }
 
 function fmtTime(ts) {

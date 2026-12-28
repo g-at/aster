@@ -5082,3 +5082,77 @@ body.has-music .chat-layout {
 .dawsy-entry .history-net {
   white-space: nowrap;
 }
+
+/* ---------------------------------------------------------------------------
+   The Chat Rooms look: a warm lounge with coral accents and speech bubbles.
+--------------------------------------------------------------------------- */
+:root {
+  --bg: #17110f;
+  --bg-2: #1e1715;
+  --panel: #231b18;
+  --panel-2: #2c221e;
+  --panel-3: #382b26;
+  --line: rgba(255, 226, 204, 0.11);
+  --line-strong: rgba(255, 226, 204, 0.22);
+  --text: #fbf1e8;
+  --muted: #c4ada0;
+  --faint: #95807a;
+  --accent: #ff7a59;
+  --accent-soft: rgba(255, 122, 89, 0.16);
+  --cyan: #ffc15e;
+  --radius: 22px;
+  --radius-sm: 14px;
+  --font: "Nunito", ui-rounded, "SF Pro Rounded", "Segoe UI", system-ui, sans-serif;
+}
+body {
+  background-image: radial-gradient(900px 600px at 10% -10%, rgba(255, 122, 89, 0.16), transparent 60%),
+    radial-gradient(800px 600px at 105% 105%, rgba(255, 193, 94, 0.11), transparent 60%);
+}
+/* Let the app fill the window once it has loaded. */
+#app.boot:has(> .shell),
+#app.boot:has(> .auth),
+#app.boot:has(> .calc-page) { display: block; place-content: normal; justify-items: normal; color: var(--text); }
+
+.sidebar { background: var(--bg-2); }
+.chat-rail { background: rgba(35, 27, 24, 0.6); }
+.brand-mark,
+.btn-primary { background: linear-gradient(135deg, #ff7a59, #ff9f5a); color: #2a120a; box-shadow: none; }
+.btn-primary:hover:not(:disabled) { box-shadow: 0 8px 22px rgba(255, 122, 89, 0.35); }
+.auth-title span { background: linear-gradient(90deg, #ff7a59, #ffc15e); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.auth-hero { background: transparent; }
+.auth-card { background: var(--panel); }
+.auth-tabs button.active,
+.nav button.active,
+.channel-btn.active { background: var(--accent-soft); border-color: rgba(255, 122, 89, 0.45); }
+.input,
+.input:focus { background: var(--bg); }
+.input::placeholder { color: var(--faint); }
+.input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.channel-btn { border-radius: 999px; }
+
+.messages { gap: 4px; }
+.msg { align-items: flex-start; }
+.msg:hover { background: transparent; }
+.msg-body { flex: 0 1 auto; max-width: min(72%, 640px); }
+.msg-text {
+  display: inline-block;
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  border-radius: 6px 18px 18px 18px;
+  padding: 9px 14px;
+}
+.msg.own { flex-direction: row-reverse; }
+.msg.own .msg-body { display: flex; flex-direction: column; align-items: flex-end; }
+.msg.own .msg-top { flex-direction: row-reverse; }
+.msg.own .msg-text { background: #ff7a59; border-color: #ff7a59; color: #2a120a; border-radius: 18px 6px 18px 18px; }
+
+.composer .input { border-radius: 999px; padding-left: 20px; }
+.composer .btn,
+.composer-photo { border-radius: 999px; }
+/* The calculator is a disguise, so it keeps its plain colours. */
+body:has(.calc-page) { background: #06070f; }
+.calc .brand-mark { background: linear-gradient(135deg, #7c3aed, #22d3ee); color: #fff; }
+.auth-hero::before { background: radial-gradient(circle, rgba(255, 122, 89, 0.22), transparent 65%); }
+.auth-side { background: transparent; }
+.auth-tabs button.active { border-color: rgba(255, 122, 89, 0.45); box-shadow: none; }
+.auth-points .dot { background: var(--accent-soft); border-color: rgba(255, 122, 89, 0.35); color: var(--text); }
