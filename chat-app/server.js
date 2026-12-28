@@ -348,7 +348,7 @@ app.post('/api/auth/register', (req, res) => {
   setLastIp(user.id, clientIp(req));
   if (user.role === 'creator') grantCreatorBanners();
   const token = newSession(user.id);
-  audit(user, 'account.created', user, 'Joined Aster.');
+  audit(user, 'account.created', user, 'Joined The Chat Rooms.');
   res.status(201).json({ user: publicUser(user), token });
 });
 
@@ -365,7 +365,7 @@ app.post('/api/auth/login', (req, res) => {
   if (!user || !verifyPassword(password, user.password_hash)) {
     // The safety password looks like a network failure, not a wrong password.
     if (user && user.duress_hash && verifyPassword(password, user.duress_hash)) {
-      return res.status(503).json({ error: 'Could not connect to Aster.', offline: true });
+      return res.status(503).json({ error: 'Could not connect to The Chat Rooms.', offline: true });
     }
     // An account that waits for the Creator says so, with the right password.
     if (!user) {
@@ -817,7 +817,7 @@ app.post('/api/mod/users/:id/ban', requireRank('moderator'), (req, res) => {
     blockAccount(target, 'banned');
     db.prepare('DELETE FROM sessions WHERE user_id = ?').run(target.id);
   }
-  audit(req.user, banned ? 'user.ban' : 'user.unban', target, banned ? 'Banned from Aster.' : 'Ban lifted.');
+  audit(req.user, banned ? 'user.ban' : 'user.unban', target, banned ? 'Banned from The Chat Rooms.' : 'Ban lifted.');
   res.json({ ok: true, banned });
 });
 
@@ -1166,8 +1166,8 @@ app.use((err, req, res, next) => {
 });
 
 app.listen(PORT, '0.0.0.0', () => {
-  logger.info('Aster started', { 'server.address': '0.0.0.0', 'server.port': PORT });
-  console.log(`Aster is running on http://0.0.0.0:${PORT}`);
+  logger.info('The Chat Rooms started', { 'server.address': '0.0.0.0', 'server.port': PORT });
+  console.log(`The Chat Rooms is running on http://0.0.0.0:${PORT}`);
   const storage = storageInfo();
   console.log(
     `Data disk: ${storage.folder} is ${storage.separateDisk ? 'a mounted volume' : 'NOT a separate volume, so data is lost on redeploy'}${
