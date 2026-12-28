@@ -451,7 +451,7 @@ for (const secret of SECRET_BANNERS) PACK_BY_SLUG[secret.pack].secrets.push(secr
 // Godly sits above Secret. It hides its name and drops like a secret card, only rarer.
 const GODLY_BANNER = {
   slug: 'godly-middle-finger',
-  name: 'The Middle Finger',
+  name: 'Finger',
   pack: 'void',
   packName: PACK_BY_SLUG.void.name,
   rarity: 'godly',
@@ -462,8 +462,8 @@ const GODLY_BANNER = {
   glow: '#fde047',
   image: '/banners/godly-middle-finger.svg',
   secret: true,
-  odds: 500_000,
-  oddsLabel: '0.0002%',
+  odds: 1_000_000_000,
+  oddsLabel: '0.0000001%',
 };
 // First in the list, so the rarest card rolls first.
 PACK_BY_SLUG.void.secrets.unshift(GODLY_BANNER);
