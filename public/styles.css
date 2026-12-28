@@ -2723,6 +2723,129 @@ body[data-site-background="rose"] {
   margin-top: 9px;
 }
 
+.godly-intro {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  overflow: hidden;
+  cursor: pointer;
+  background: radial-gradient(circle, #2a0b45 0%, #07010f 60%, #000 100%);
+  animation: godlyFade 5.6s linear forwards;
+}
+.godly-shake { position: absolute; inset: 0; animation: godlyShake 0.7s 1.3s linear; }
+.godly-intro .godly-rays,
+.godly-intro .godly-core,
+.godly-intro .godly-ring,
+.godly-intro .godly-sparks { position: absolute; left: 50%; top: 50%; }
+.godly-rays {
+  width: 220vmax;
+  height: 220vmax;
+  margin: -110vmax;
+  border-radius: 50%;
+  background: repeating-conic-gradient(rgba(253, 224, 71, 0.22) 0 6deg, transparent 6deg 18deg);
+  -webkit-mask: radial-gradient(circle, #000 0%, transparent 55%);
+  mask: radial-gradient(circle, #000 0%, transparent 55%);
+  opacity: 0;
+  animation: godlyRays 4.3s 1.3s linear forwards;
+}
+.godly-core {
+  width: 40px;
+  height: 40px;
+  margin: -20px;
+  border-radius: 50%;
+  background: #fff7cc;
+  box-shadow: 0 0 40px 20px #fde047, 0 0 120px 60px #f59e0b;
+  animation: godlyCharge 1.4s ease-in forwards;
+}
+.godly-ring {
+  width: 120px;
+  height: 120px;
+  margin: -60px;
+  border-radius: 50%;
+  border: 3px solid #fde047;
+  opacity: 0;
+  animation: godlyRing 1.2s 1.35s ease-out forwards;
+}
+.godly-ring:nth-of-type(4) { animation-delay: 1.6s; border-color: #c084fc; }
+.godly-ring:nth-of-type(5) { animation-delay: 1.85s; border-color: #fff; }
+.godly-sparks i {
+  position: absolute;
+  width: 4px;
+  height: 18px;
+  margin: -9px -2px;
+  border-radius: 4px;
+  background: linear-gradient(#fff, #f59e0b);
+  opacity: 0;
+  animation: godlySpark 1.8s var(--t) cubic-bezier(0.1, 0.6, 0.3, 1) forwards;
+}
+.godly-center {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 56px;
+}
+.godly-title { display: flex; gap: 0.08em; font-size: clamp(56px, 13vw, 150px); font-weight: 900; line-height: 1; }
+.godly-title b {
+  color: #fde047;
+  text-shadow: 0 0 20px #f59e0b, 0 0 60px #f59e0b, 0 6px 0 #7c2d12;
+  opacity: 0;
+  animation: godlyLetter 0.45s calc(2.3s + var(--i) * 0.16s) cubic-bezier(0.2, 1.6, 0.4, 1) forwards;
+}
+.godly-center .avatar {
+  transform: scale(0);
+  animation: godlyBanner 1s 1.4s cubic-bezier(0.2, 1.4, 0.4, 1) forwards;
+  box-shadow: 0 0 50px #fde047, 0 0 120px #f59e0b;
+}
+.godly-name {
+  color: #fff;
+  font-size: 28px;
+  font-weight: 800;
+  letter-spacing: 0.3em;
+  text-transform: uppercase;
+  opacity: 0;
+  animation: godlyName 0.8s 3.3s ease-out forwards;
+}
+.godly-flash {
+  position: absolute;
+  inset: 0;
+  background: #fff;
+  opacity: 0;
+  pointer-events: none;
+  animation: godlyFlash 0.9s 1.25s ease-out forwards;
+}
+.godly-skip { position: absolute; bottom: 20px; width: 100%; text-align: center; font-size: 12px; color: rgba(255, 255, 255, 0.5); }
+@keyframes godlyFade { 0% { opacity: 0; } 4%, 92% { opacity: 1; } 100% { opacity: 0; } }
+@keyframes godlyCharge {
+  0% { transform: scale(0.1); }
+  30% { transform: scale(0.8); }
+  45% { transform: scale(0.5); }
+  65% { transform: scale(1.3); }
+  80% { transform: scale(0.8); }
+  95% { transform: scale(2); opacity: 1; }
+  100% { transform: scale(5); opacity: 0; }
+}
+@keyframes godlyShake {
+  0%, 100% { transform: translate(0, 0); }
+  15% { transform: translate(-18px, 10px); }
+  30% { transform: translate(15px, -12px); }
+  45% { transform: translate(-12px, -8px); }
+  60% { transform: translate(9px, 7px); }
+  80% { transform: translate(-4px, 3px); }
+}
+@keyframes godlyRays { 0% { opacity: 0; transform: rotate(0); } 15% { opacity: 1; } 100% { opacity: 1; transform: rotate(75deg); } }
+@keyframes godlyRing { 0% { opacity: 1; transform: scale(0.2); } 100% { opacity: 0; transform: scale(12); } }
+@keyframes godlySpark {
+  0% { opacity: 1; transform: rotate(var(--a)) translateY(0); }
+  100% { opacity: 0; transform: rotate(var(--a)) translateY(var(--d)); }
+}
+@keyframes godlyBanner { 0% { transform: scale(0) rotate(-540deg); } 100% { transform: scale(1.8) rotate(0); } }
+@keyframes godlyLetter { 0% { opacity: 0; transform: scale(3.5); } 100% { opacity: 1; transform: scale(1); } }
+@keyframes godlyName { 0% { opacity: 0; letter-spacing: 1em; } 100% { opacity: 1; letter-spacing: 0.3em; } }
+@keyframes godlyFlash { 0% { opacity: 0; } 12% { opacity: 1; } 100% { opacity: 0; } }
+
 @keyframes revealIn {
   from {
     opacity: 0;

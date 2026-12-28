@@ -3237,6 +3237,8 @@ async function openPack(packSlug) {
     state.counts[data.banner.slug] = data.banner.count;
     pack.owned = data.pack.owned;
 
+    if (data.banner.rarity === 'godly') await playGodlyIntro(data.banner);
+
     updateShards();
     refreshUserAvatar();
     if ($('#shop-body')) renderShopBody();
@@ -3249,6 +3251,55 @@ async function openPack(packSlug) {
     closeModal();
     toast(error.message, 'error');
   }
+}
+
+// The full-screen intro for a Godly pull. It ends by itself, or on a click or Escape.
+function playGodlyIntro(banner) {
+  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return Promise.resolve();
+
+  const sparks = Array.from({ length: 60 }, (_, i) => {
+    const angle = (i / 60) * 360 + Math.random() * 6;
+    const distance = 30 + Math.random() * 45;
+    const delay = 1.4 + Math.random() * 0.9;
+    return `<i style="--a:${angle}deg;--d:${distance}vmax;--t:${delay}s"></i>`;
+  }).join('');
+  const letters = [...'GODLY'].map((letter, i) => `<b style="--i:${i}">${letter}</b>`).join('');
+
+  const overlay = document.createElement('div');
+  overlay.className = 'godly-intro';
+  overlay.setAttribute('role', 'status');
+  overlay.innerHTML = `
+    <div class="godly-shake">
+      <div class="godly-rays"></div>
+      <div class="godly-core"></div>
+      <div class="godly-ring"></div>
+      <div class="godly-ring"></div>
+      <div class="godly-ring"></div>
+      <div class="godly-sparks">${sparks}</div>
+      <div class="godly-center">
+        <div class="godly-title" aria-label="Godly">${letters}</div>
+        ${bannerGlyph(banner, 'xl')}
+        <div class="godly-name">${esc(banner.name)}</div>
+      </div>
+    </div>
+    <div class="godly-flash"></div>
+    <div class="godly-skip">Click to skip</div>`;
+  document.body.appendChild(overlay);
+
+  return new Promise((resolve) => {
+    const finish = () => {
+      clearTimeout(timer);
+      document.removeEventListener('keydown', onKey);
+      overlay.remove();
+      resolve();
+    };
+    const onKey = (event) => {
+      if (event.key === 'Escape') finish();
+    };
+    const timer = setTimeout(finish, 5600);
+    overlay.addEventListener('click', finish);
+    document.addEventListener('keydown', onKey);
+  });
 }
 
 function showReveal(banner, pack) {
