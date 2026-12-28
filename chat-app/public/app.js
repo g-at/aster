@@ -121,6 +121,11 @@ function muted() {
   return Boolean(state.user && state.user.mutedUntil > Date.now());
 }
 
+// The Moderation tab is the creator's alone. Other ranks keep their tools in the chat.
+function isCreator() {
+  return state.user?.role === 'creator';
+}
+
 function canModerate() {
   return Boolean(state.user && (ROLE_ORDER[state.user.role] >= 1 || state.user.role === 'allseeingeye'));
 }
@@ -573,7 +578,7 @@ function renderShell() {
         <nav class="nav">
           ${navButton('chat', '❝', 'Chat', state.dmUnread.total)}
           ${navButton('profile', '☺', 'Profile')}
-          ${canModerate() ? navButton('moderation', '⚖', 'Moderation') : ''}
+          ${isCreator() ? navButton('moderation', '⚖', 'Moderation') : ''}
           <button class="btn btn-ghost btn-sm mobile-logout" data-action="logout">Sign out</button>
         </nav>
 
@@ -1540,7 +1545,7 @@ function renderMember() {
 // ---------------------------------------------------------------------------
 
 function renderModeration() {
-  if (!canModerate()) {
+  if (!isCreator()) {
     $('#view').innerHTML = '<div class="empty"><strong>Moderators only</strong><span>You do not have access to this panel.</span></div>';
     return;
   }
