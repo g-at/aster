@@ -9,7 +9,7 @@ const RANKS = { member: 0, allseeingeye: 0, moderator: 1, admin: 2, netanyahu: 3
 // banner collection
 // ---------------------------------------------------------------------------
 
-const RARITY_ORDER = ['common', 'uncommon', 'rare', 'epic', 'legendary', 'mythic', 'secret', 'creator'];
+const RARITY_ORDER = ['common', 'uncommon', 'rare', 'epic', 'legendary', 'mythic', 'secret', 'godly', 'creator'];
 
 // The sell value of an extra copy. Cooler banners sell for more shards.
 const RARITIES = {
@@ -20,6 +20,7 @@ const RARITIES = {
   legendary: { label: 'Legendary', color: '#fbbf24', sell: 160 },
   mythic: { label: 'Mythic', color: '#fb7185', sell: 350 },
   secret: { label: 'Secret', color: '#c084fc', sell: 5000 },
+  godly: { label: 'Godly', color: '#fde047', sell: 25000 },
   creator: { label: 'Creator', color: '#4ade80', sell: 0 },
 };
 
@@ -447,6 +448,26 @@ const SECRET_BANNERS = SECRET_DEFS.map((def) => ({
 
 for (const secret of SECRET_BANNERS) PACK_BY_SLUG[secret.pack].secrets.push(secret);
 
+// Godly sits above Secret. It hides its name and drops like a secret card, only rarer.
+const GODLY_BANNER = {
+  slug: 'godly-middle-finger',
+  name: 'The Middle Finger',
+  pack: 'void',
+  packName: PACK_BY_SLUG.void.name,
+  rarity: 'godly',
+  rarityLabel: RARITIES.godly.label,
+  rarityRank: RARITY_ORDER.indexOf('godly'),
+  sell: RARITIES.godly.sell,
+  gradient: 'linear-gradient(135deg, #3b0764 4%, #f59e0b 55%, #fff7cc)',
+  glow: '#fde047',
+  image: '/banners/godly-middle-finger.svg',
+  secret: true,
+  odds: 500_000,
+  oddsLabel: '0.0002%',
+};
+// First in the list, so the rarest card rolls first.
+PACK_BY_SLUG.void.secrets.unshift(GODLY_BANNER);
+
 // The Creator banner. It never drops from a pack. Only a Creator account owns it.
 const CREATOR_BANNER = {
   slug: 'creator-green-fn',
@@ -463,7 +484,7 @@ const CREATOR_BANNER = {
   creatorOnly: true,
 };
 
-const BANNERS = [...PACKS.flatMap((pack) => pack.banners), ...SECRET_BANNERS, CREATOR_BANNER];
+const BANNERS = [...PACKS.flatMap((pack) => pack.banners), ...SECRET_BANNERS, GODLY_BANNER, CREATOR_BANNER];
 const BANNER_BY_SLUG = Object.fromEntries(BANNERS.map((banner) => [banner.slug, banner]));
 
 function packPublic(pack) {
