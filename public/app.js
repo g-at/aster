@@ -636,6 +636,7 @@ function applyMe(data) {
   state.catalog = data.banners;
   state.banners = Object.fromEntries(data.banners.map((banner) => [banner.slug, banner]));
   state.packs = data.packs || [];
+  state.secretsPack = data.secretsPack || null;
   state.rarities = data.rarities || {};
   state.owned = data.owned || [];
   state.counts = data.counts || {};
@@ -2854,7 +2855,8 @@ function rarityChip(rarity) {
 function packOwnedCount(pack) {
   return state.owned.reduce((count, slug) => {
     const banner = state.banners[slug];
-    return count + (banner && banner.pack === pack.slug && !banner.secret ? 1 : 0);
+    const inPack = pack.slug === 'secrets' ? banner?.rarity === 'secret' : banner && banner.pack === pack.slug && !banner.secret;
+    return count + (inPack ? 1 : 0);
   }, 0);
 }
 
@@ -2904,7 +2906,8 @@ function renderShopBody() {
 
 function packsHtml() {
   return `<div class="pack-grid">
-      ${state.packs
+      ${[...state.packs, state.secretsPack]
+        .filter(Boolean)
         .map((pack) => {
           const owned = packOwnedCount(pack);
           return `<article class="pack-card">
@@ -2916,7 +2919,7 @@ function packsHtml() {
             <div class="pack-info">
               <div class="pack-line"><span class="pack-name">${esc(pack.name)}</span><span class="pack-odds">Legendary+ ${pack.legendaryOdds}%</span></div>
               <p class="pack-tag">${esc(pack.tagline)}</p>
-              <div class="pack-chase">Chase <b>${esc(pack.chase.name)}</b> ${rarityChip('mythic')}</div>
+              <div class="pack-chase">Chase <b>${esc(pack.chase.name)}</b> ${rarityChip(pack.chase.rarity)}</div>
               <button class="btn btn-gold btn-block" data-action="open-pack" data-pack="${pack.slug}">Open pack · ◈ ${fmt(pack.price)}</button>
             </div>
           </article>`;
@@ -3212,7 +3215,7 @@ async function sellBanner(slug) {
 }
 
 async function openPack(packSlug) {
-  const pack = state.packs.find((item) => item.slug === packSlug);
+  const pack = [...state.packs, state.secretsPack].find((item) => item?.slug === packSlug);
   if (!pack) return;
 
   openModal(`<div class="modal pack-modal" role="dialog" aria-modal="true" aria-label="Opening pack">
@@ -3268,7 +3271,9 @@ function showReveal(banner, pack) {
     : banner.rarity === 'godly'
       ? `A Godly banner, above Secret. It drops on ${banner.oddsLabel} of pack opens.`
       : banner.rarity === 'secret'
-      ? `A secret banner. It drops on ${banner.oddsLabel} of pack opens.`
+        ? pack.slug === 'secrets'
+          ? 'A secret banner. Equipped automatically.'
+          : `A secret banner. It drops on ${banner.oddsLabel} of pack opens.`
       : banner.rarity === 'creator'
         ? 'The Creator banner. Only a Creator account can own it.'
         : 'Equipped automatically.';
