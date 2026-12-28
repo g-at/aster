@@ -47,8 +47,8 @@ app.get('/api/telemetry/config', (req, res) => {
 
 const PORT = Number(process.env.PORT || 3000);
 const SESSION_TTL = 1000 * 60 * 60 * 24 * 30;
-const DAILY_AMOUNT = 2500;
-const DAILY_COOLDOWN = 1000 * 60 * 60 * 20;
+const DAILY_AMOUNT = 600;
+const DAILY_COOLDOWN = 1000 * 60 * 60 * 24;
 const CHANNELS = [
   { slug: 'public-lobby', name: '#public-lobby', topic: 'Say hello. Keep it friendly.' },
   { slug: 'banner-trade', name: '#banner-trade', topic: 'Trade banners and show them off.' },
@@ -845,7 +845,7 @@ app.post('/api/casino/coinflip', requireAuth, (req, res) => {
   const wager = placeWager(req, res);
   if (wager === null) return;
   const choice = (req.body || {}).choice === 'tails' ? 'tails' : 'heads';
-  const win = crypto.randomInt(100) < 45;
+  const win = crypto.randomInt(100) < 40;
   const landed = win ? choice : choice === 'heads' ? 'tails' : 'heads';
   settle(req, res, {
     game: 'coinflip',
@@ -866,7 +866,7 @@ app.post('/api/casino/dice', requireAuth, (req, res) => {
     game: 'dice',
     wager,
     win,
-    multiplier: 1.9,
+    multiplier: 1.8,
     detail: { direction, roll, label: `Rolled ${roll}` },
   });
 });
@@ -878,9 +878,9 @@ app.post('/api/casino/slots', requireAuth, (req, res) => {
   let multiplier = 0;
   let result = 'Three of a kind';
   if (reels[0] === reels[1] && reels[1] === reels[2]) {
-    multiplier = 6;
+    multiplier = 4;
   } else if (reels[0] === reels[1] || reels[1] === reels[2] || reels[0] === reels[2]) {
-    multiplier = 1.2;
+    multiplier = 1;
     result = 'Two of a kind';
   } else {
     result = 'No match';
@@ -902,7 +902,7 @@ app.post('/api/casino/slots', requireAuth, (req, res) => {
 const MINES_TILES = 25;
 const CRASH_GROWTH = 1.07;
 const PLINKO_ROWS = 12;
-const PLINKO_MULTIPLIERS = [9, 3, 1.6, 1.4, 1.1, 0.8, 0.5, 0.8, 1.1, 1.4, 1.6, 3, 9];
+const PLINKO_MULTIPLIERS = [8, 2.7, 1.45, 1.2, 1, 0.8, 0.4, 0.8, 1, 1.2, 1.45, 2.7, 8];
 const ROULETTE_RED = new Set([1, 3, 5, 7, 9, 12, 14, 16, 18, 19, 21, 23, 25, 27, 30, 32, 34, 36]);
 // 0 to 36, plus 00 at index 37.
 const ROULETTE_SLOTS = 38;
@@ -995,12 +995,12 @@ function minesMultiplier(mineCount, revealed) {
   for (let i = 0; i < revealed; i += 1) {
     multiplier *= (MINES_TILES - i) / (MINES_TILES - mineCount - i);
   }
-  return Math.floor(multiplier * 0.95 * 100) / 100;
+  return Math.floor(multiplier * 0.87 * 100) / 100;
 }
 
 function crashPoint() {
   const roll = crypto.randomInt(1_000_000) / 1_000_000;
-  return Math.max(1, Math.floor((0.92 / (1 - roll)) * 100) / 100);
+  return Math.max(1, Math.floor((0.85 / (1 - roll)) * 100) / 100);
 }
 
 function crashMultiplier(startedAt, now) {
@@ -1079,11 +1079,11 @@ app.post('/api/casino/roulette', requireAuth, (req, res) => {
   const spin = crypto.randomInt(ROULETTE_SLOTS);
   const red = ROULETTE_RED.has(spin);
   let win = false;
-  let multiplier = 2;
+  let multiplier = 1.9;
 
   if (bet === 'number') {
     win = spin === picked;
-    multiplier = 36;
+    multiplier = 30;
   } else if (bet === 'red') {
     win = red;
   } else if (bet === 'black') {
@@ -1325,7 +1325,7 @@ app.post('/api/casino/blackjack/start', requireAuth, (req, res) => {
     let payout = 0;
     let result = 'lose';
     if (playerTotal === 21 && dealerTotal !== 21) {
-      payout = Math.floor(wager * 2.2);
+      payout = Math.floor(wager * 2);
       result = 'blackjack';
     } else if (playerTotal === 21) {
       payout = wager;
@@ -1416,7 +1416,7 @@ app.post('/api/casino/blackjack/stand', requireAuth, (req, res) => {
   let result = 'lose';
 
   if (dealerTotal > 21 || playerTotal > dealerTotal) {
-    payout = Math.floor(row.wager * 1.9);
+    payout = Math.floor(row.wager * 1.8);
     result = 'win';
   } else if (playerTotal === dealerTotal) {
     payout = row.wager;
@@ -1542,7 +1542,7 @@ function casinoLeaders() {
 }
 
 // Daily leaderboard prizes for the top three players. Each UTC day is paid once.
-const CASINO_PRIZES = [10_000_000, 1_000_000, 100_000];
+const CASINO_PRIZES = [250_000, 50_000, 10_000];
 const CASINO_DAY = 1000 * 60 * 60 * 24;
 
 function casinoDayKey(now) {
@@ -1643,10 +1643,10 @@ app.get('/api/casino/open', requireAuth, (req, res) => {
 
 // ---------------------------------------------------------------------------
 // D.R — Dawsy Road. A free daily high-score game.
-// The top score of each UTC day wins 25,000 shards.
+// The top score of each UTC day wins 5,000 shards.
 // ---------------------------------------------------------------------------
 
-const DAWSY_PRIZE = 25000;
+const DAWSY_PRIZE = 5000;
 const DAWSY_MAX_SCORE = 50000;
 
 function dawsyLeaders(day, limit = 10) {

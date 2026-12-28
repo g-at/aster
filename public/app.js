@@ -530,7 +530,7 @@ function renderAuth(mode = state.authMode, error = '') {
 
           ${
             isRegister
-              ? `<p class="auth-note">New accounts start with <span class="shards">◈ 750</span>, the Nebula banner, and access to both channels.</p>`
+              ? `<p class="auth-note">New accounts start with <span class="shards">◈ 250</span>, the Nebula banner, and access to both channels.</p>`
               : ''
           }
         </div>
@@ -727,7 +727,7 @@ function dailyLabel() {
   const daily = state.daily;
   if (!daily) return 'Daily bonus';
   const left = daily.nextAt - Date.now();
-  return left <= 0 ? `Claim ◈ ${fmt(daily.amount || 2500)}` : `Bonus in ${shortDuration(left)}`;
+  return left <= 0 ? `Claim ◈ ${fmt(daily.amount || 600)}` : `Bonus in ${shortDuration(left)}`;
 }
 
 function updateDailyUi() {
@@ -1459,7 +1459,7 @@ const CASINO_GAMES = [
   ['dawsy', 'D.R', '♞'],
 ];
 
-const PLINKO_MULTIPLIERS = [9, 3, 1.6, 1.4, 1.1, 0.8, 0.5, 0.8, 1.1, 1.4, 1.6, 3, 9];
+const PLINKO_MULTIPLIERS = [8, 2.7, 1.45, 1.2, 1, 0.8, 0.4, 0.8, 1, 1.2, 1.45, 2.7, 8];
 const PLINKO_ROWS = 12;
 const CRASH_GROWTH = 1.07;
 
@@ -1482,7 +1482,7 @@ function renderCasino() {
       <div class="casino-top">
         <div class="stat"><div class="label">Your balance</div><div class="value"><span class="shards"><span class="glyph">◈</span><span data-shards>${fmt(state.user.shards)}</span></span></div></div>
         <div class="stat"><div class="label">Games</div><div class="value">${CASINO_GAMES.length}</div></div>
-        <div class="stat"><div class="label">Best payout</div><div class="value">36×</div></div>
+        <div class="stat"><div class="label">Best payout</div><div class="value">30×</div></div>
       </div>
 
       <div class="mod-tabs casino-tabs">
@@ -1542,7 +1542,7 @@ function classicHtml(game) {
   if (game === 'dice') {
     return `<form class="game-card" data-game="dice">
       <div class="game-title"><span class="art">◇</span>Dice</div>
-      <div class="game-odds">Pays 1.9× on a win.</div>
+      <div class="game-odds">Pays 1.8× on a win.</div>
       <div class="dice-stage"><div class="die" id="die-roll">?</div></div>
       <div class="choices">
         <button type="button" class="choice" data-choice="under" aria-pressed="true">Under 51</button>
@@ -1556,7 +1556,7 @@ function classicHtml(game) {
   if (game === 'slots') {
     return `<form class="game-card" data-game="slots">
       <div class="game-title"><span class="art">▣</span>Slots</div>
-      <div class="game-odds">Three of a kind pays 6×. Two of a kind pays 1.2×.</div>
+      <div class="game-odds">Three of a kind pays 4×. Two of a kind pays 1×.</div>
       <div class="slot-reels" id="slot-reels">
         <span class="reel">◈</span><span class="reel">★</span><span class="reel">♦</span>
       </div>
@@ -1596,7 +1596,7 @@ function plinkoPegs() {
 function plinkoHtml() {
   return `<form class="game-card" id="plinko-form">
     <div class="game-title"><span class="art">●</span>Plinko</div>
-    <div class="game-odds">The middle pays 0.5×. The edges pay 9×.</div>
+    <div class="game-odds">The middle pays 0.4×. The edges pay 8×.</div>
     <div class="plinko-arena" id="plinko-arena">${plinkoPegs()}<span class="plinko-ball" id="plinko-ball"></span></div>
     <div class="plinko-board">
       ${PLINKO_MULTIPLIERS.map((value, index) => `<span class="plinko-slot" data-slot="${index}">${value}×</span>`).join('')}
@@ -1754,7 +1754,7 @@ function rouletteHtml() {
   ];
   return `<form class="game-card" id="roulette-form">
     <div class="game-title"><span class="art">◎</span>Roulette</div>
-    <div class="game-odds">Colour, parity and range pay 2×. A straight number pays 36×.</div>
+    <div class="game-odds">Colour, parity and range pay 1.9×. A straight number pays 30×.</div>
     <div class="roulette-stage">
       <div class="roulette-wheel" id="roulette-wheel"></div>
       <span class="roulette-hub" id="roulette-hub">?</span>
@@ -1798,7 +1798,7 @@ function blackjackHtml() {
   if (!game) {
     return `<form class="game-card" id="blackjack-start">
       <div class="game-title"><span class="art">♠</span>Blackjack</div>
-      <div class="game-odds">Blackjack pays 2.2×. A win pays 1.9×.</div>
+      <div class="game-odds">Blackjack pays 2×. A win pays 1.8×.</div>
       ${wagerRowHtml()}
       <button class="btn btn-primary btn-block" type="submit">Deal</button>
       <div class="result" id="result-blackjack">Pick a wager, then deal.</div>
@@ -1969,7 +1969,7 @@ function renderHistory() {
 
 // ---------------------------------------------------------------------------
 // D.R — Dawsy Road. Help the crying baby cross the road.
-// The top score of each UTC day wins 25,000 shards.
+// The top score of each UTC day wins 5,000 shards.
 // ---------------------------------------------------------------------------
 
 const DAWSY_COLS = 7;
@@ -1981,7 +1981,7 @@ const DAWSY_CAR_COLORS = ['#ef4444', '#f59e0b', '#38bdf8', '#a855f7', '#f472b6',
 
 function dawsyHtml() {
   const board = state.dawsyBoard || {};
-  const prize = board.prize || 25000;
+  const prize = board.prize || 5000;
   return `<div class="game-card dawsy-card">
     <div class="game-title"><span class="art">♞</span>Dawsy Road <span class="pill">Top score each day wins ◈ ${fmt(prize)}</span></div>
     <div class="game-odds">Help the crying baby cross the road. Each new row is 1 point. Dodge the cars and the trees. The highest score at the end of the day (UTC) wins the prize.</div>
@@ -2038,7 +2038,7 @@ function renderDawsyBoard() {
     ? `<div class="result"><span>Last prize (${esc(data.last.day)}): <button class="author-link" data-action="open-member" data-id="${data.last.id}">@${esc(data.last.username)}</button> won ◈ ${fmt(data.last.amount)} with ${fmt(data.last.score)} ${data.last.score === 1 ? 'row' : 'rows'}.</span></div>`
     : '<div class="result">No prize paid yet. The first prize pays after the first full day (UTC).</div>';
   host.innerHTML = `<div class="game-card history-card">
-    <div class="game-title"><span class="art">♞</span>Today's top scores <span class="pill">Top score wins ◈ ${fmt(data.prize || 25000)}</span></div>
+    <div class="game-title"><span class="art">♞</span>Today's top scores <span class="pill">Top score wins ◈ ${fmt(data.prize || 5000)}</span></div>
     <div class="result">Day ${esc(data.day)} (UTC). Your best today: ${fmt(data.you || 0)}.${data.you ? '' : ' Play a run to enter.'}</div>
     ${rows ? `<div class="history-list">${rows}</div>` : '<div class="result">No scores yet today. Be the first.</div>'}
     ${last}
@@ -2213,7 +2213,7 @@ async function dawsyDie() {
   const note = data
     ? data.newBest
       ? mine && mine.rank === 1
-        ? 'New best today! You are #1 now. Hold it to win ◈ 25,000.'
+        ? `New best today! You are #1 now. Hold it to win ◈ ${fmt(data.prize || 5000)}.`
         : `New best today! Rank #${mine ? mine.rank : '—'}.`
       : 'Your best today did not change.'
     : '';

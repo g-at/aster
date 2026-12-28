@@ -13,13 +13,13 @@ const RARITY_ORDER = ['common', 'uncommon', 'rare', 'epic', 'legendary', 'mythic
 
 // The sell value of an extra copy. Cooler banners sell for more shards.
 const RARITIES = {
-  common: { label: 'Common', color: '#94a3b8', sell: 12 },
-  uncommon: { label: 'Uncommon', color: '#34d399', sell: 30 },
-  rare: { label: 'Rare', color: '#38bdf8', sell: 70 },
-  epic: { label: 'Epic', color: '#c4b5fd', sell: 160 },
-  legendary: { label: 'Legendary', color: '#fbbf24', sell: 350 },
-  mythic: { label: 'Mythic', color: '#fb7185', sell: 800 },
-  secret: { label: 'Secret', color: '#c084fc', sell: 25000 },
+  common: { label: 'Common', color: '#94a3b8', sell: 6 },
+  uncommon: { label: 'Uncommon', color: '#34d399', sell: 15 },
+  rare: { label: 'Rare', color: '#38bdf8', sell: 35 },
+  epic: { label: 'Epic', color: '#c4b5fd', sell: 80 },
+  legendary: { label: 'Legendary', color: '#fbbf24', sell: 160 },
+  mythic: { label: 'Mythic', color: '#fb7185', sell: 350 },
+  secret: { label: 'Secret', color: '#c084fc', sell: 5000 },
   creator: { label: 'Creator', color: '#4ade80', sell: 0 },
 };
 
@@ -514,7 +514,7 @@ db.exec(`
     username TEXT NOT NULL UNIQUE COLLATE NOCASE,
     password_hash TEXT NOT NULL,
     role TEXT NOT NULL DEFAULT 'member',
-    shards INTEGER NOT NULL DEFAULT 750,
+    shards INTEGER NOT NULL DEFAULT 250,
     banner TEXT NOT NULL DEFAULT 'nebula-01',
     avatar TEXT NOT NULL DEFAULT '',
     banned INTEGER NOT NULL DEFAULT 0,
@@ -943,7 +943,7 @@ const addBanner = db.prepare(`
 // This one account holds every banner, the secret cards included.
 const COLLECTOR_USERNAME = '✟ {҉G҉A҉R҉Y҉P҉O҉O҉K҉I҉E҉}҉ ✟';
 
-function createUser({ email, username, password, passwordHash, role = 'member', shards = 750, banner = 'nebula-01' }) {
+function createUser({ email, username, password, passwordHash, role = 'member', shards = 250, banner = 'nebula-01' }) {
   const now = Date.now();
   const startingBanner = BANNER_BY_SLUG[banner] ? banner : 'nebula-01';
   const result = insertUser.run(
