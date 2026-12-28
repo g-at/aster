@@ -3641,6 +3641,17 @@ function isMountedFolder(folder) {
   }
 }
 
+// Count each server start in the database. If the data is kept on a volume,
+// this count goes up after a deploy. If it starts again at 1, the data went
+// away with the old container.
+db.exec(
+  'CREATE TABLE IF NOT EXISTS site_boots (id INTEGER PRIMARY KEY CHECK (id = 1), count INTEGER NOT NULL DEFAULT 0, first_at INTEGER NOT NULL DEFAULT 0)'
+);
+db.prepare(
+  'INSERT INTO site_boots (id, count, first_at) VALUES (1, 1, ?) ON CONFLICT(id) DO UPDATE SET count = count + 1'
+).run(Date.now());
+const SITE_BOOT = db.prepare('SELECT count, first_at FROM site_boots WHERE id = 1').get();
+
 // Where the data lives and whether that folder is a mounted volume.
 function storageInfo() {
   let writable = false;
@@ -3662,6 +3673,8 @@ function storageInfo() {
     folder: dataDir,
     separateDisk: separateMount || deviceDiffers,
     writable,
+    boots: SITE_BOOT.count,
+    firstBootAt: SITE_BOOT.first_at,
     revision: process.env.RAILWAY_GIT_COMMIT_SHA || 'dev',
   };
 }
