@@ -3628,6 +3628,29 @@ app.get('/api/ai/picture/:job', requireAuth, async (req, res) => {
 // errors
 // ---------------------------------------------------------------------------
 
+// Where the data lives and whether that folder is a mounted volume. A folder
+// inside the container is lost on the next deploy; a volume keeps the data.
+function storageInfo() {
+  let separateDisk = false;
+  let writable = false;
+  try {
+    separateDisk = fs.statSync(dataDir).dev !== fs.statSync('/').dev;
+  } catch {
+    separateDisk = false;
+  }
+  try {
+    fs.accessSync(dataDir, fs.constants.W_OK);
+    writable = true;
+  } catch {
+    writable = false;
+  }
+  return { folder: dataDir, separateDisk, writable };
+}
+
+app.get('/api/storage', (req, res) => {
+  res.json(storageInfo());
+});
+
 app.use((req, res, next) => {
   if (req.path.startsWith('/api/')) return res.status(404).json({ error: 'Not found.' });
   next();
@@ -3645,6 +3668,12 @@ app.use((err, req, res, next) => {
 app.listen(PORT, '0.0.0.0', () => {
   logger.info('Aster started', { 'server.address': '0.0.0.0', 'server.port': PORT });
   console.log(`Aster is running on http://0.0.0.0:${PORT}`);
+  const storage = storageInfo();
+  console.log(
+    `Data disk: ${storage.folder} is ${storage.separateDisk ? 'a mounted volume' : 'NOT a separate volume, so data is lost on redeploy'}${
+      storage.writable ? '' : ' (not writable)'
+    }.`
+  );
   const aiKeyValue = aiKey();
   const aiState = !aiKeyValue
     ? 'no key'
