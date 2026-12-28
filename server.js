@@ -2781,7 +2781,7 @@ app.delete('/api/mod/broadcast/:id', requireRank('creator'), (req, res) => {
 });
 
 // ---------------------------------------------------------------------------
-// AI — assistant chat and the character forge
+// AI — character chat and the character forge
 // The key stays on the server. The browser only talks to these routes.
 // ---------------------------------------------------------------------------
 
@@ -2896,13 +2896,6 @@ async function hordeModel() {
 const AI_MAX_HISTORY = 40;
 const AI_MAX_CHARS = 8000;
 const AI_MAX_BRIEF = 4000;
-
-const ASSISTANT_SYSTEM = [
-  "You are Aster AI, the built-in assistant of Aster, a small social hub with chat, a play-money casino and a banner collection.",
-  'Answer in plain, direct English. Use short sentences. Give the answer first, then detail only when it helps.',
-  'Use markdown for structure: short headings, bullets, bold for key words. Never pad an answer with filler.',
-  'If you are not sure, say so and give your best guess with the reason.',
-].join(' ');
 
 const FORGE_SYSTEM = [
   "You are the Character Forge inside Aster, a tool for writers and roleplayers.",
@@ -3076,11 +3069,11 @@ app.post('/api/ai/stream', requireAuth, async (req, res) => {
   const history = cleanMessages(body.messages);
   if (!forge && !history.length) return aiError(res, 400, 'Write a message first.');
 
-  let system = ASSISTANT_SYSTEM;
+  let system = '';
   let asCharacter = false;
   // Character chat runs on its own service (AI Horde by default); the
-  // assistant and the forge use the default service and its key.
-  if (!forge && body.characterId) {
+  // forge uses the default service and its key.
+  if (!forge) {
     const id = Number(body.characterId);
     const row = Number.isInteger(id)
       ? db.prepare('SELECT * FROM characters WHERE id = ? AND user_id = ?').get(id, req.user.id)
@@ -3117,7 +3110,7 @@ app.post('/api/ai/stream', requireAuth, async (req, res) => {
     }
   }
   // No secrets here, only which service answered.
-  console.log('ai request', ownService ? 'character-service' : 'default-service', asCharacter ? 'character' : forge ? 'forge' : 'assistant');
+  console.log('ai request', ownService ? 'character-service' : 'default-service', asCharacter ? 'character' : 'forge');
 
   let upstream;
   try {
@@ -3132,8 +3125,8 @@ app.post('/api/ai/stream', requireAuth, async (req, res) => {
         model,
         messages,
         stream: true,
-        temperature: forge ? 0.95 : asCharacter ? 0.9 : 0.7,
-        max_tokens: forge ? 3200 : asCharacter ? CHARACTER_REPLY_TOKENS : 1400,
+        temperature: forge ? 0.95 : 0.9,
+        max_tokens: forge ? 3200 : CHARACTER_REPLY_TOKENS,
         // A short cap leaves no room for long hidden thinking, so keep it low.
         // Only the built-in service takes this field.
         ...(asCharacter && !ownService ? { reasoning_effort: 'low' } : {}),
@@ -3566,7 +3559,6 @@ const pictureJobs = new Map();
 // and name join the prompt so the picture fits the scene.
 function chatPicturePrompt(text, row) {
   const want = String(text || '').trim().slice(0, 800);
-  if (!row) return want;
   let sheet = String(row.body || '').replace(/```[\s\S]*?```/g, ' ');
   const at = sheet.search(/^#{1,4}\s*System prompt\b/im);
   if (at >= 0) sheet = sheet.slice(0, at);
@@ -3579,14 +3571,11 @@ app.post('/api/ai/picture', requireAuth, async (req, res) => {
   const prompt = typeof body.prompt === 'string' ? body.prompt.trim().slice(0, 1000) : '';
   if (!prompt) return aiError(res, 400, 'Write what the picture should show first.');
 
-  let row = null;
-  if (body.characterId) {
-    const id = Number(body.characterId);
-    row = Number.isInteger(id)
-      ? db.prepare('SELECT * FROM characters WHERE id = ? AND user_id = ?').get(id, req.user.id)
-      : null;
-    if (!row) return aiError(res, 404, 'That character is not in your library.');
-  }
+  const id = Number(body.characterId);
+  const row = Number.isInteger(id)
+    ? db.prepare('SELECT * FROM characters WHERE id = ? AND user_id = ?').get(id, req.user.id)
+    : null;
+  if (!row) return aiError(res, 404, 'That character is not in your library.');
   for (const [key, job] of pictureJobs) if (Date.now() - job.at > PORTRAIT_WAIT_MS) pictureJobs.delete(key);
 
   const started = await hordePictureStart(chatPicturePrompt(prompt, row));

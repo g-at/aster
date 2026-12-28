@@ -59,7 +59,7 @@ const state = {
   dawsy: null,
   dawsyBoard: null,
   dawsyImg: null,
-  aiTab: 'assistant',
+  aiTab: 'chat',
   aiStatus: null,
   aiModel: '',
   aiCharacter: null,
@@ -3909,7 +3909,7 @@ function renderMember() {
 }
 
 // ---------------------------------------------------------------------------
-// AI — assistant and character forge
+// AI — character chat and character forge
 // ---------------------------------------------------------------------------
 
 function aiStoreKey() {
@@ -3937,6 +3937,8 @@ function loadAiState() {
     if (saved.character && typeof saved.character.id === 'number' && typeof saved.character.name === 'string') {
       state.aiCharacter = { id: saved.character.id, name: saved.character.name };
     }
+    // A chat saved with no character has nothing to continue.
+    if (!state.aiCharacter) state.aiLog = [];
     if (saved.brief && typeof saved.brief === 'object') state.forgeBrief = saved.brief;
     if (typeof saved.forgeText === 'string') state.forgeText = saved.forgeText;
     if (saved.openCharacter && typeof saved.openCharacter.id === 'number') state.openCharacter = saved.openCharacter;
@@ -4123,7 +4125,7 @@ async function renderAi() {
       <div>
         <div class="eyebrow">Built in</div>
         <h1>AI</h1>
-        <p>A general assistant for anything, and a Character Forge that writes people, not summaries.</p>
+        <p>Talk to your saved characters, or write new ones in the Character Forge.</p>
       </div>
       <div class="head-actions">
         <span class="pill">${state.aiStatus && state.aiStatus.ready ? 'Models online' : state.aiStatus && state.aiStatus.characterReady ? 'Character chat online' : 'Key needed'}</span>
@@ -4131,7 +4133,7 @@ async function renderAi() {
     </div>
     <div class="scroll">
       <div class="mod-tabs">
-        <button data-action="ai-tab" data-tab="assistant" class="${state.aiTab === 'assistant' ? 'active' : ''}">Assistant</button>
+        <button data-action="ai-tab" data-tab="chat" class="${state.aiTab === 'chat' ? 'active' : ''}">Character AI</button>
         <button data-action="ai-tab" data-tab="forge" class="${state.aiTab === 'forge' ? 'active' : ''}">Character Forge</button>
       </div>
       <div id="ai-body"></div>
@@ -4144,9 +4146,9 @@ async function renderAi() {
 function renderAiBody() {
   const box = $('#ai-body');
   if (!box) return;
-  box.innerHTML = state.aiTab === 'forge' ? forgeHtml() : assistantHtml();
+  box.innerHTML = state.aiTab === 'forge' ? forgeHtml() : characterChatHtml();
   if (state.aiTab === 'forge') attachForge();
-  else attachAssistant();
+  else attachCharacterChat();
 }
 
 function aiSetupHtml() {
@@ -4180,7 +4182,7 @@ function aiModelSelectHtml() {
   </label>`;
 }
 
-// Pick a saved character, or go back to the general assistant.
+// Pick a saved character to talk to.
 function aiCharacterSelectHtml() {
   const active = state.aiCharacter ? state.aiCharacter.id : '';
   const names = state.library.map(
@@ -4189,7 +4191,7 @@ function aiCharacterSelectHtml() {
   return `<label class="ai-model">
     <span class="tiny faint">Chat as</span>
     <select class="input input-sm" data-ai-character aria-label="Chat as a character">
-      <option value="" ${active === '' ? 'selected' : ''}>Aster AI · assistant</option>
+      <option value="" ${active === '' ? 'selected' : ''}>Pick a character</option>
       ${names.join('')}
     </select>
   </label>`;
@@ -4204,40 +4206,38 @@ function characterInitials(name) {
     .join('') || 'C';
 }
 
-// Character chat runs on AI Horde and needs no key. The general assistant does.
-function characterOnlyHtml() {
+// Shown until a saved character is picked.
+function characterPickHtml() {
   const hint = state.library.length
     ? 'Pick a saved character above to start.'
-    : 'Your library is empty. Save a character from the Character Forge first; the Forge still needs a Groq key.';
+    : 'Your library is empty. Save a character from the Character Forge first.';
   return `<section class="panel ai-notice">
-    <div class="eyebrow">Character chat is online</div>
+    <div class="eyebrow">Character AI</div>
     <h3>Talk to a saved character</h3>
-    <p class="tiny faint" style="margin:0 0 12px">Character chat runs on AI Horde, a free network run by volunteers, and needs no key. ${hint}</p>
+    <p class="tiny faint" style="margin:0 0 12px">${hint}</p>
     ${aiCharacterSelectHtml()}
   </section>`;
 }
 
-function assistantHtml() {
+function characterChatHtml() {
   const status = state.aiStatus || {};
   const as = state.aiCharacter;
-  if (!status.ready) {
-    if (!status.characterReady) return aiSetupHtml();
-    return characterOnlyHtml();
-  }
+  if (!status.ready && !status.characterReady) return aiSetupHtml();
+  if (!as) return characterPickHtml();
 
   return `<section class="panel ai-chat">
     <div class="ai-bar">
       ${aiCharacterSelectHtml()}
-      ${aiModelSelectHtml()}
+      ${status.characterReady ? '' : aiModelSelectHtml()}
       <div class="ai-bar-actions">
         ${state.aiBusy ? '<button class="btn btn-sm btn-ghost" data-action="ai-stop">Stop</button>' : ''}
         <button class="btn btn-sm btn-ghost" data-action="ai-clear" ${state.aiLog.length ? '' : 'disabled'}>Clear chat</button>
       </div>
     </div>
-    ${as ? `<div class="ai-as">Talking as <b>${esc(as.name)}</b>. This chat stays in character until you pick another.</div>` : ''}
+    <div class="ai-as">Talking as <b>${esc(as.name)}</b>. This chat stays in character until you pick another.</div>
     <div class="ai-log" id="ai-log">${aiLogHtml()}</div>
     <form class="ai-composer" id="ai-form">
-      <textarea class="input" id="ai-input" rows="2" maxlength="4000" placeholder="${as ? `Write to ${esc(as.name)}… Enter sends, Shift+Enter makes a new line.` : 'Ask anything. Enter sends, Shift+Enter makes a new line.'}" ${state.aiBusy ? 'disabled' : ''}></textarea>
+      <textarea class="input" id="ai-input" rows="2" maxlength="4000" placeholder="Write to ${esc(as.name)}… Enter sends, Shift+Enter makes a new line." ${state.aiBusy ? 'disabled' : ''}></textarea>
       <button class="btn btn-ghost" type="button" id="ai-picture" ${state.aiBusy ? 'disabled' : ''}>Make picture</button>
       <button class="btn btn-primary" type="submit" ${state.aiBusy ? 'disabled' : ''}>Send</button>
     </form>
@@ -4246,25 +4246,13 @@ function assistantHtml() {
 
 function aiLogHtml() {
   if (!state.aiLog.length) {
-    if (state.aiCharacter) {
-      return `<div class="ai-empty">
+    return `<div class="ai-empty">
       <div class="ai-empty-mark">${esc(characterInitials(state.aiCharacter.name))}</div>
       <h3>Talk to ${esc(state.aiCharacter.name)}</h3>
       <p class="tiny faint">Your saved character answers as itself. Nothing is copied or pasted.</p>
       <div class="ai-starters">
         <button class="chip" data-action="ai-starter" data-text="Hello. Who are you?">Say hello</button>
         <button class="chip" data-action="ai-starter" data-text="Set the scene. Where are you right now, and what are you doing?">Set the scene</button>
-      </div>
-    </div>`;
-    }
-    return `<div class="ai-empty">
-      <div class="ai-empty-mark">✳</div>
-      <h3>Ask the hub anything</h3>
-      <p class="tiny faint">Code, writing, plans, facts, shard maths. No account changes, no shard spending.</p>
-      <div class="ai-starters">
-        <button class="chip" data-action="ai-starter" data-text="Explain the casino odds in Aster like I am new.">Casino odds, explained</button>
-        <button class="chip" data-action="ai-starter" data-text="Write a short, funny announcement for a banner pack sale.">Announcement copy</button>
-        <button class="chip" data-action="ai-starter" data-text="Help me pick a name for a space-station trader who cheats at dice.">Name ideas</button>
       </div>
     </div>`;
   }
@@ -4280,7 +4268,7 @@ function aiLogHtml() {
             : aiFormat(entry.content)
           : `<p>${esc(entry.content)}</p>`;
       return `<div class="ai-msg ${entry.role}">
-        <div class="ai-who">${entry.role === 'user' ? 'You' : state.aiCharacter ? esc(characterInitials(state.aiCharacter.name)) : '✳'}</div>
+        <div class="ai-who">${entry.role === 'user' ? 'You' : esc(characterInitials(state.aiCharacter.name))}</div>
         <div class="ai-bubble${live && !entry.image ? ' streaming' : ''}">${bubble}</div>
       </div>`;
     })
@@ -4292,7 +4280,7 @@ function scrollAiLog() {
   if (log) log.scrollTop = log.scrollHeight;
 }
 
-function attachAssistant() {
+function attachCharacterChat() {
   const form = $('#ai-form');
   if (!form) return;
   const input = $('#ai-input');
@@ -4311,7 +4299,7 @@ function attachAssistant() {
     const text = input.value.trim();
     if (!text || state.aiBusy) return;
     input.value = '';
-    sendAssistant(text);
+    sendToCharacter(text);
   });
 
   const picture = $('#ai-picture');
@@ -4370,7 +4358,7 @@ async function makeChatPicture(text) {
   }
 }
 
-async function sendAssistant(text) {
+async function sendToCharacter(text) {
   const history = [...state.aiLog, { role: 'user', content: text }]
     .filter((entry) => !entry.image && String(entry.content || '').trim())
     .map(({ role, content }) => ({ role, content }));
@@ -4382,7 +4370,7 @@ async function sendAssistant(text) {
   scrollAiLog();
   const live = $('#ai-live');
 
-  const payload = { kind: 'assistant', model: currentModel(), messages: history };
+  const payload = { kind: 'chat', model: currentModel(), messages: history };
   if (state.aiCharacter) payload.characterId = state.aiCharacter.id;
 
   await runAiStream(payload, (delta) => {
@@ -4714,7 +4702,10 @@ function deleteCharacter(id, name) {
       await api(`/characters/${id}`, { method: 'DELETE' });
       state.library = state.library.filter((entry) => entry.id !== id);
       if (state.openCharacter && state.openCharacter.id === id) state.openCharacter = null;
-      if (state.aiCharacter && state.aiCharacter.id === id) state.aiCharacter = null;
+      if (state.aiCharacter && state.aiCharacter.id === id) {
+        state.aiCharacter = null;
+        state.aiLog = [];
+      }
       saveAiState();
       renderAiBody();
       toast('Character deleted.', 'success');
@@ -5927,7 +5918,7 @@ document.addEventListener('click', async (event) => {
   }
 
   if (action === 'ai-tab') {
-    state.aiTab = actionButton.dataset.tab === 'forge' ? 'forge' : 'assistant';
+    state.aiTab = actionButton.dataset.tab === 'forge' ? 'forge' : 'chat';
     $$('[data-action="ai-tab"]').forEach((button) => {
       button.classList.toggle('active', button.dataset.tab === state.aiTab);
     });
@@ -6014,7 +6005,7 @@ document.addEventListener('change', async (event) => {
     state.aiCharacter = item ? { id: item.id, name: item.name } : null;
     saveAiState();
     renderAiBody();
-    toast(item ? `Now talking as ${item.name}.` : 'Back to Aster AI.', 'success');
+    if (item) toast(`Now talking as ${item.name}.`, 'success');
     return;
   }
 
