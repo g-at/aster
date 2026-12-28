@@ -2856,6 +2856,8 @@ const CHARACTER_NO_MODEL = 'No character model is online right now. Try again in
 // chat does not ask Horde for it on every message.
 const HORDE_MODEL_TTL = 60_000;
 const HORDE_WAIT_MS = 90_000;
+// A character sheet is much longer than a chat reply.
+const HORDE_FORGE_WAIT_MS = 240_000;
 let hordeModelsCache = { at: 0, list: [] };
 
 async function hordeModels(refresh) {
@@ -2882,8 +2884,21 @@ async function hordeModels(refresh) {
   }
 }
 
-async function hordeModel() {
-  const list = await hordeModels(false);
+// A full character sheet is too much for the tiny models, so the Forge skips any
+// model under 8 billion parameters while a bigger one is online.
+const FORGE_MIN_SIZE = 8;
+
+function modelSize(id) {
+  const match = id.match(/(\d+(?:\.\d+)?)B(?![a-z])/i);
+  return match ? Number(match[1]) : 0;
+}
+
+async function hordeModel(forge) {
+  let list = await hordeModels(false);
+  if (forge) {
+    const big = list.filter((model) => modelSize(model.id) >= FORGE_MIN_SIZE);
+    if (big.length) list = big;
+  }
   if (!list.length) return '';
   const wanted = list.find((model) => model.id === CHARACTER_MODEL_ID);
   if (wanted) return wanted.id;
@@ -3015,6 +3030,29 @@ function deltaOf(line) {
   }
 }
 
+function finishOf(line) {
+  if (!line.startsWith('data:')) return '';
+  try {
+    return JSON.parse(line.slice(5).trim()).choices[0].finish_reason || '';
+  } catch {
+    return '';
+  }
+}
+
+// Horde workers cap one reply well below a full sheet, so the Forge asks for the
+// rest until the model stops by itself.
+const FORGE_MAX_PARTS = 8;
+const FORGE_CONTINUE =
+  'You were cut off. Continue from the exact point where you stopped, with the remaining headings. Do not repeat anything and do not add a preamble.';
+
+// A continuation often repeats the last few words. Drop that repeat.
+function withoutOverlap(done, next) {
+  for (let size = Math.min(done.length, next.length, 200); size >= 8; size -= 1) {
+    if (done.endsWith(next.slice(0, size))) return next.slice(size);
+  }
+  return next;
+}
+
 // A saved sheet can drive the chat. The "System prompt" block sets the voice.
 // The rest of the sheet gives the detail the model needs to stay deep.
 const CHARACTER_SHEET_MAX = 12000;
@@ -3071,8 +3109,6 @@ app.post('/api/ai/stream', requireAuth, async (req, res) => {
 
   let system = '';
   let asCharacter = false;
-  // Character chat runs on its own service (AI Horde by default); the
-  // forge uses the default service and its key.
   if (!forge) {
     const id = Number(body.characterId);
     const row = Number.isInteger(id)
@@ -3083,7 +3119,9 @@ app.post('/api/ai/stream', requireAuth, async (req, res) => {
     asCharacter = true;
   }
 
-  const ownService = asCharacter && CHARACTER_READY;
+  // Character chat and the forge both run on the character service (AI Horde by
+  // default). The default service and its key are the fallback.
+  const ownService = CHARACTER_READY;
   if (!ownService) {
     if (!apiKey) return aiError(res, 503, AI_NO_KEY);
     if (!AI_DEFAULT_MODEL) return aiError(res, 503, AI_NO_MODEL);
@@ -3103,7 +3141,7 @@ app.post('/api/ai/stream', requireAuth, async (req, res) => {
     base = CHARACTER_BASE;
     key = CHARACTER_KEY;
     if (CHARACTER_IS_HORDE) {
-      model = await hordeModel();
+      model = await hordeModel(forge);
       if (!model) return aiError(res, 503, CHARACTER_NO_MODEL);
     } else {
       model = CHARACTER_MODEL_ID;
@@ -3112,9 +3150,8 @@ app.post('/api/ai/stream', requireAuth, async (req, res) => {
   // No secrets here, only which service answered.
   console.log('ai request', ownService ? 'character-service' : 'default-service', asCharacter ? 'character' : 'forge');
 
-  let upstream;
-  try {
-    upstream = await fetch(`${base}/chat/completions`, {
+  const ask = (list) =>
+    fetch(`${base}/chat/completions`, {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${key}`,
@@ -3123,7 +3160,7 @@ app.post('/api/ai/stream', requireAuth, async (req, res) => {
       },
       body: JSON.stringify({
         model,
-        messages,
+        messages: list,
         stream: true,
         temperature: forge ? 0.95 : 0.9,
         max_tokens: forge ? 3200 : CHARACTER_REPLY_TOKENS,
@@ -3132,8 +3169,12 @@ app.post('/api/ai/stream', requireAuth, async (req, res) => {
         ...(asCharacter && !ownService ? { reasoning_effort: 'low' } : {}),
       }),
       // Horde can hold a request in its queue. Do not wait forever.
-      ...(ownService && CHARACTER_IS_HORDE ? { signal: AbortSignal.timeout(HORDE_WAIT_MS) } : {}),
+      ...(ownService && CHARACTER_IS_HORDE ? { signal: AbortSignal.timeout(forge ? HORDE_FORGE_WAIT_MS : HORDE_WAIT_MS) } : {}),
     });
+
+  let upstream;
+  try {
+    upstream = await ask(messages);
   } catch {
     return aiError(
       res,
@@ -3158,22 +3199,53 @@ app.post('/api/ai/stream', requireAuth, async (req, res) => {
     'X-Accel-Buffering': 'no',
   });
 
-  const reader = upstream.body.getReader();
-  const decoder = new TextDecoder();
-  let buffer = '';
-  res.on('close', () => reader.cancel().catch(() => {}));
+  let reader;
+  res.on('close', () => reader && reader.cancel().catch(() => {}));
+  const send = (text) => text && res.write(`data: ${JSON.stringify({ delta: text })}\n\n`);
+  const parts = forge && ownService && CHARACTER_IS_HORDE ? FORGE_MAX_PARTS : 1;
+  let written = '';
 
   try {
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      buffer += decoder.decode(value, { stream: true });
-      const lines = buffer.split('\n');
-      buffer = lines.pop() || '';
-      for (const line of lines) {
-        const text = deltaOf(line);
-        if (text) res.write(`data: ${JSON.stringify({ delta: text })}\n\n`);
+    for (let part = 1; ; part += 1) {
+      reader = upstream.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '';
+      let finish = '';
+      // The start of a continuation is held back until its repeat is cut off.
+      let head = part > 1 ? '' : null;
+      let added = 0;
+      const emit = (text) => {
+        written += text;
+        added += text.length;
+        send(text);
+      };
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split('\n');
+        buffer = lines.pop() || '';
+        for (const line of lines) {
+          finish = finishOf(line) || finish;
+          const text = deltaOf(line);
+          if (head === null) emit(text);
+          else {
+            head += text;
+            if (head.length >= 200) {
+              emit(withoutOverlap(written, head));
+              head = null;
+            }
+          }
+        }
       }
+      if (head) emit(withoutOverlap(written, head));
+      if (finish !== 'length' || !added || part >= parts || res.destroyed) break;
+      upstream = await ask([
+        ...messages,
+        { role: 'assistant', content: written },
+        { role: 'user', content: FORGE_CONTINUE },
+      ]);
+      if (!upstream.ok) throw new Error(`answered ${upstream.status}`);
     }
   } catch {
     if (!res.destroyed) {
