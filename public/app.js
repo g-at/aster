@@ -422,6 +422,12 @@ function calculatorPress(key) {
   } else if (key === 'back') {
     calcInput = calcInput.slice(0, -1);
   } else if (key === '=') {
+    if (calcInput === '0*0') {
+      // Zero times zero goes to the chat-only version.
+      sessionStorage.setItem('aster-gate', '1');
+      location.assign('/chat/');
+      return;
+    }
     const value = calculatorValue(calcInput);
     if (Number.isNaN(value) && /0\s*[/÷]\s*0/.test(calcInput)) {
       // Zero divided by zero is the way in.
