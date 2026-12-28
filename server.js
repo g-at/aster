@@ -13,6 +13,7 @@ const {
   BANNER_BY_SLUG,
   PACKS,
   PACK_BY_SLUG,
+  SECRETS_PACK,
   RARITIES,
   packPublic,
   RANKS,
@@ -430,6 +431,7 @@ app.get('/api/me', requireAuth, (req, res) => {
       banner.secret && !counts[banner.slug] ? { ...banner, name: '???' } : banner
     ),
     packs: PACKS.map(packPublic),
+    secretsPack: packPublic(SECRETS_PACK),
     rarities: RARITIES,
     owned,
     counts,
