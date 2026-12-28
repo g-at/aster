@@ -4265,7 +4265,8 @@ function aiLogHtml() {
         : entry.role === 'assistant'
           ? live
             ? `<p id="ai-live">${esc(entry.content || (entry.pictureBusy ? 'Making picture…' : 'Thinking…'))}</p>`
-            : aiFormat(entry.content)
+            // Actions stay in italics and keep their asterisks on screen.
+            : aiFormat(entry.content).replace(/<i>(.*?)<\/i>/g, '<i>*$1*</i>')
           : `<p>${esc(entry.content)}</p>`;
       return `<div class="ai-msg ${entry.role}">
         <div class="ai-who">${entry.role === 'user' ? 'You' : esc(characterInitials(state.aiCharacter.name))}</div>
