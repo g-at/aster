@@ -2855,7 +2855,7 @@ function rarityChip(rarity) {
 function packOwnedCount(pack) {
   return state.owned.reduce((count, slug) => {
     const banner = state.banners[slug];
-    const inPack = pack.slug === 'secrets' ? banner?.rarity === 'secret' : banner && banner.pack === pack.slug && !banner.secret;
+    const inPack = pack.slug === 'secrets' ? banner?.secret : banner && banner.pack === pack.slug && !banner.secret;
     return count + (inPack ? 1 : 0);
   }, 0);
 }
@@ -3269,7 +3269,9 @@ function showReveal(banner, pack) {
   const note = banner.duplicate
     ? 'You already own this banner. The spare copy can sell for shards.'
     : banner.rarity === 'godly'
-      ? `A Godly banner, above Secret. It drops on ${banner.oddsLabel} of pack opens.`
+      ? pack.slug === 'secrets'
+        ? 'A Godly banner, above Secret. Equipped automatically.'
+        : `A Godly banner, above Secret. It drops on ${banner.oddsLabel} of pack opens.`
       : banner.rarity === 'secret'
         ? pack.slug === 'secrets'
           ? 'A secret banner. Equipped automatically.'
