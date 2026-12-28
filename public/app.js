@@ -3256,14 +3256,18 @@ function showReveal(banner, pack) {
     : 'Not enough shards';
   const flag = banner.duplicate
     ? `Duplicate · ×${banner.count}`
-    : banner.rarity === 'secret'
+    : banner.rarity === 'godly'
+      ? 'Godly banner'
+      : banner.rarity === 'secret'
       ? 'Secret banner'
       : banner.rarity === 'creator'
         ? 'Creator banner'
         : 'New banner';
   const note = banner.duplicate
     ? 'You already own this banner. The spare copy can sell for shards.'
-    : banner.rarity === 'secret'
+    : banner.rarity === 'godly'
+      ? `A Godly banner, above Secret. It drops on ${banner.oddsLabel} of pack opens.`
+      : banner.rarity === 'secret'
       ? `A secret banner. It drops on ${banner.oddsLabel} of pack opens.`
       : banner.rarity === 'creator'
         ? 'The Creator banner. Only a Creator account can own it.'
