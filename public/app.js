@@ -5094,8 +5094,33 @@ function memberRowHtml(user, me) {
       <span class="shards"><span class="glyph">◈</span>${fmt(user.shards)}</span>
       <div class="tiny faint">joined ${new Date(user.createdAt).toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' })}</div>
     </div>
-    <div class="member-actions">${actions}${creatorTools}${titleTools}${usernameTools}</div>
+    <div class="member-actions">${actions}${state.user.role === 'creator' ? `<button class="btn btn-sm" data-action="manage-banners" data-id="${user.id}" data-username="${esc(user.username)}">Banners</button>` : ''}${creatorTools}${titleTools}${usernameTools}</div>
   </div>`;
+}
+
+// The Creator's window for giving and taking one person's banners.
+function showBannerManager(id, username, data) {
+  const held = data.banners.filter((banner) => data.counts[banner.slug]);
+  openModal(`
+    <div class="modal" role="dialog" aria-modal="true" aria-label="Banners for @${esc(username)}">
+      <div class="modal-head"><h3>Banners for @${esc(username)}</h3></div>
+      <div class="modal-body" style="padding:16px 18px">
+      <div style="display:flex;gap:8px;margin-bottom:12px">
+        <select class="input" id="give-banner" aria-label="Banner to give" style="flex:1;min-width:0">
+          ${data.banners.map((banner) => `<option value="${esc(banner.slug)}">${esc(banner.name)}</option>`).join('')}
+        </select>
+        <button class="btn btn-primary" data-action="banner-give" data-id="${id}" data-username="${esc(username)}">Give</button>
+      </div>
+      <div style="max-height:45vh;overflow-y:auto">
+        ${held.map((banner) => `<div style="display:flex;align-items:center;gap:10px;padding:6px 0">
+          <span style="width:44px;height:26px;border-radius:6px;flex:none;background:${banner.gradient}"></span>
+          <span style="flex:1;min-width:0">${esc(banner.name)}${data.counts[banner.slug] > 1 ? ` ×${data.counts[banner.slug]}` : ''}${data.equipped === banner.slug ? ' <span class="tiny faint">equipped</span>' : ''}</span>
+          <button class="btn btn-sm btn-danger" data-action="banner-take" data-id="${id}" data-username="${esc(username)}" data-slug="${esc(banner.slug)}">Take away</button>
+        </div>`).join('') || '<div class="empty">No banners.</div>'}
+      </div>
+      <div style="text-align:right;margin-top:12px"><button class="btn btn-sm" data-action="banner-close">Close</button></div>
+      </div>
+    </div>`);
 }
 
 // Every new account waits here until the Creator accepts it.
@@ -5952,6 +5977,31 @@ document.addEventListener('click', async (event) => {
       }
       if (state.modTab === 'messages') loadModTab();
       toast('Message deleted.', 'success');
+    } catch (error) {
+      toast(error.message, 'error');
+    }
+    return;
+  }
+
+  if (action === 'banner-close') {
+    closeModal();
+    return;
+  }
+
+  if (action === 'manage-banners' || action === 'banner-give' || action === 'banner-take') {
+    const { id, username } = actionButton.dataset;
+    const give = action === 'banner-give';
+    const body = action === 'manage-banners' ? null : { action: give ? 'give' : 'take', slug: give ? $('#give-banner').value : actionButton.dataset.slug };
+    try {
+      const data = await api(`/mod/users/${id}/banners`, body ? { method: 'POST', body } : undefined);
+      // A change to your own banners shows straight away.
+      if (body && Number(id) === state.user.id) {
+        applyMe(await api('/me'));
+        renderShell();
+      }
+      showBannerManager(id, username, data);
+      if (give) $('#give-banner').value = body.slug;
+      if (body) toast(give ? 'Banner given.' : 'Banner taken away.', 'success');
     } catch (error) {
       toast(error.message, 'error');
     }

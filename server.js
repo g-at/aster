@@ -2525,6 +2525,57 @@ app.post('/api/mod/users/:id/username', requireRank('cocreator'), (req, res) => 
   res.json({ ok: true, username, previous });
 });
 
+// The Creator can give any banner to anyone, themself included, and take it back.
+function bannerTarget(req, res) {
+  if (req.user.role !== 'creator') {
+    res.status(403).json({ error: 'Only the Creator can do this.' });
+    return null;
+  }
+  const target = db.prepare('SELECT * FROM users WHERE id = ?').get(Number(req.params.id) || 0);
+  if (!target) res.status(404).json({ error: 'That user does not exist.' });
+  return target || null;
+}
+
+function bannerHoldings(userId) {
+  const equipped = db.prepare('SELECT banner FROM users WHERE id = ?').get(userId).banner;
+  return { banners: BANNERS, counts: ownedCounts(userId), equipped };
+}
+
+app.get('/api/mod/users/:id/banners', requireAuth, (req, res) => {
+  const target = bannerTarget(req, res);
+  if (target) res.json(bannerHoldings(target.id));
+});
+
+app.post('/api/mod/users/:id/banners', requireAuth, (req, res) => {
+  const target = bannerTarget(req, res);
+  if (!target) return;
+  const { slug, action } = req.body || {};
+  const banner = typeof slug === 'string' && Object.hasOwn(BANNER_BY_SLUG, slug) ? BANNER_BY_SLUG[slug] : null;
+  if (!banner) return res.status(404).json({ error: 'That banner does not exist.' });
+
+  if (action === 'give') {
+    addBanner.run(target.id, slug, Date.now());
+    audit(req.user, 'banner.give', target, `Gave ${banner.name}.`);
+  } else if (action === 'take') {
+    const owned = Object.keys(ownedCounts(target.id));
+    if (!owned.includes(slug)) return res.status(400).json({ error: 'They do not have that banner.' });
+    // The server hands this one back to Creator accounts, so taking it would not stick.
+    if (banner.creatorOnly && ['creator', 'cocreator'].includes(target.role)) {
+      return res.status(400).json({ error: 'Creator accounts always keep the Creator banner.' });
+    }
+    const rest = owned.filter((other) => other !== slug);
+    if (!rest.length) return res.status(400).json({ error: 'That is their only banner. Give them another one first.' });
+    db.prepare('DELETE FROM owned_banners WHERE user_id = ? AND slug = ?').run(target.id, slug);
+    if (target.banner === slug) {
+      db.prepare('UPDATE users SET banner = ? WHERE id = ?').run(rest.includes('nebula-01') ? 'nebula-01' : rest[0], target.id);
+    }
+    audit(req.user, 'banner.take', target, `Took away ${banner.name}.`);
+  } else {
+    return res.status(400).json({ error: 'Choose give or take.' });
+  }
+  res.json(bannerHoldings(target.id));
+});
+
 app.post('/api/mod/users/:id/balance', requireRank('cocreator'), (req, res) => {
   if (req.user.role === 'netanyahu') return res.status(403).json({ error: 'You do not have permission for this.' });
   const id = Number(req.params.id);
