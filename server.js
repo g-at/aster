@@ -3658,7 +3658,12 @@ function storageInfo() {
   } catch {
     deviceDiffers = false;
   }
-  return { folder: dataDir, separateDisk: separateMount || deviceDiffers, writable };
+  return {
+    folder: dataDir,
+    separateDisk: separateMount || deviceDiffers,
+    writable,
+    revision: process.env.RAILWAY_GIT_COMMIT_SHA || 'dev',
+  };
 }
 
 app.get('/api/storage', (req, res) => {
