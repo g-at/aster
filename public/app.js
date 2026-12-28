@@ -71,6 +71,8 @@ const state = {
   library: [],
   libraryLoaded: false,
   openCharacter: null,
+  portraitBusy: false,
+  portraitNote: '',
   pollTimer: null,
   dailyTimer: null,
   chatRequestId: 0,
@@ -3922,7 +3924,13 @@ function loadAiState() {
     if (Array.isArray(saved.log)) {
       state.aiLog = saved.log
         .filter((entry) => entry && (entry.role === 'user' || entry.role === 'assistant'))
-        .map((entry) => ({ role: entry.role, content: String(entry.content || '') }))
+        .map((entry) => {
+          const item = { role: entry.role, content: String(entry.content || '') };
+          if (entry.role === 'assistant' && typeof entry.image === 'string' && entry.image.startsWith('/pictures/')) {
+            item.image = entry.image;
+          }
+          return item;
+        })
         .slice(-40);
     }
     if (typeof saved.model === 'string') state.aiModel = saved.model;
@@ -4102,7 +4110,7 @@ async function renderAi() {
     try {
       state.aiStatus = await api('/ai/status');
     } catch {
-      state.aiStatus = { ready: false, models: [], defaultModel: null };
+      state.aiStatus = { ready: false, characterReady: false, models: [], defaultModel: null };
     }
     if (state.view !== 'ai') return;
   }
@@ -4118,7 +4126,7 @@ async function renderAi() {
         <p>A general assistant for anything, and a Character Forge that writes people, not summaries.</p>
       </div>
       <div class="head-actions">
-        <span class="pill">${state.aiStatus && state.aiStatus.ready ? 'Models online' : 'Key needed'}</span>
+        <span class="pill">${state.aiStatus && state.aiStatus.ready ? 'Models online' : state.aiStatus && state.aiStatus.characterReady ? 'Character chat online' : 'Key needed'}</span>
       </div>
     </div>
     <div class="scroll">
@@ -4196,9 +4204,26 @@ function characterInitials(name) {
     .join('') || 'C';
 }
 
+// Character chat runs on AI Horde and needs no key. The general assistant does.
+function characterOnlyHtml() {
+  const hint = state.library.length
+    ? 'Pick a saved character above to start.'
+    : 'Your library is empty. Save a character from the Character Forge first; the Forge still needs a Groq key.';
+  return `<section class="panel ai-notice">
+    <div class="eyebrow">Character chat is online</div>
+    <h3>Talk to a saved character</h3>
+    <p class="tiny faint" style="margin:0 0 12px">Character chat runs on AI Horde, a free network run by volunteers, and needs no key. ${hint}</p>
+    ${aiCharacterSelectHtml()}
+  </section>`;
+}
+
 function assistantHtml() {
-  if (!state.aiStatus || !state.aiStatus.ready) return aiSetupHtml();
+  const status = state.aiStatus || {};
   const as = state.aiCharacter;
+  if (!status.ready) {
+    if (!status.characterReady) return aiSetupHtml();
+    return characterOnlyHtml();
+  }
 
   return `<section class="panel ai-chat">
     <div class="ai-bar">
@@ -4213,6 +4238,7 @@ function assistantHtml() {
     <div class="ai-log" id="ai-log">${aiLogHtml()}</div>
     <form class="ai-composer" id="ai-form">
       <textarea class="input" id="ai-input" rows="2" maxlength="4000" placeholder="${as ? `Write to ${esc(as.name)}… Enter sends, Shift+Enter makes a new line.` : 'Ask anything. Enter sends, Shift+Enter makes a new line.'}" ${state.aiBusy ? 'disabled' : ''}></textarea>
+      <button class="btn btn-ghost" type="button" id="ai-picture" ${state.aiBusy ? 'disabled' : ''}>Make picture</button>
       <button class="btn btn-primary" type="submit" ${state.aiBusy ? 'disabled' : ''}>Send</button>
     </form>
   </section>`;
@@ -4246,15 +4272,16 @@ function aiLogHtml() {
   return state.aiLog
     .map((entry, index) => {
       const live = state.aiBusy && index === state.aiLog.length - 1 && entry.role === 'assistant';
+      const bubble = entry.image
+        ? `<img class="ai-pic" src="${esc(entry.image)}" alt="Picture made in the chat" />`
+        : entry.role === 'assistant'
+          ? live
+            ? `<p id="ai-live">${esc(entry.content || (entry.pictureBusy ? 'Making picture…' : 'Thinking…'))}</p>`
+            : aiFormat(entry.content)
+          : `<p>${esc(entry.content)}</p>`;
       return `<div class="ai-msg ${entry.role}">
         <div class="ai-who">${entry.role === 'user' ? 'You' : state.aiCharacter ? esc(characterInitials(state.aiCharacter.name)) : '✳'}</div>
-        <div class="ai-bubble${live ? ' streaming' : ''}" ${live ? 'id="ai-live"' : ''}>${
-          entry.role === 'assistant'
-            ? live
-              ? `<p>${esc(entry.content || 'Thinking…')}</p>`
-              : aiFormat(entry.content)
-            : `<p>${esc(entry.content)}</p>`
-        }</div>
+        <div class="ai-bubble${live && !entry.image ? ' streaming' : ''}">${bubble}</div>
       </div>`;
     })
     .join('');
@@ -4286,10 +4313,67 @@ function attachAssistant() {
     input.value = '';
     sendAssistant(text);
   });
+
+  const picture = $('#ai-picture');
+  if (picture) {
+    picture.addEventListener('click', () => {
+      const text = input.value.trim();
+      if (!text) {
+        toast('Write what the picture should show first.', 'error');
+        input.focus();
+        return;
+      }
+      if (state.aiBusy) return;
+      input.value = '';
+      makeChatPicture(text);
+    });
+  }
+}
+
+// Make a picture from the typed words with AI Horde and show it in the chat.
+// The picture is saved on the server, so it stays after a restart. A free
+// Horde key can wait in the queue for a while, so the page checks the job for
+// up to 30 minutes.
+async function makeChatPicture(text) {
+  if (!text || state.aiBusy) return;
+  const history = [...state.aiLog, { role: 'user', content: text }];
+  const entry = { role: 'assistant', content: '', image: '', pictureBusy: true };
+  state.aiBusy = true;
+  state.aiLog = [...history, entry];
+  saveAiState();
+  renderAiBody();
+  scrollAiLog();
+  const live = $('#ai-live');
+  try {
+    const payload = { prompt: text };
+    if (state.aiCharacter) payload.characterId = state.aiCharacter.id;
+    const started = await api('/ai/picture', { method: 'POST', body: payload });
+    let result = null;
+    for (let i = 0; i < 600 && !result; i += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 3000));
+      const data = await api(`/ai/picture/${started.job}`);
+      if (data.done) result = data;
+      else if (live && data.wait) live.textContent = `In queue · about ${Math.max(1, Math.round(data.wait / 60))} min`;
+    }
+    if (!result) throw new Error('The picture is taking too long. Try again in a minute.');
+    entry.image = result.picture;
+    toast('Picture is ready.', 'success');
+  } catch (error) {
+    state.aiLog = state.aiLog.filter((item) => item !== entry);
+    toast(error.message, 'error');
+  } finally {
+    entry.pictureBusy = false;
+    state.aiBusy = false;
+    saveAiState();
+    if (state.view === 'ai') renderAiBody();
+    scrollAiLog();
+  }
 }
 
 async function sendAssistant(text) {
-  const history = [...state.aiLog, { role: 'user', content: text }].map(({ role, content }) => ({ role, content }));
+  const history = [...state.aiLog, { role: 'user', content: text }]
+    .filter((entry) => !entry.image && String(entry.content || '').trim())
+    .map(({ role, content }) => ({ role, content }));
   const reply = { role: 'assistant', content: '' };
   state.aiBusy = true;
   state.aiLog = [...history, reply];
@@ -4397,15 +4481,63 @@ function forgeOutputHtml() {
       <div class="ai-bar-actions">
         ${
           saved
-            ? ''
+            ? `<button class="btn btn-sm btn-ghost" data-action="char-portrait" ${state.portraitBusy ? 'disabled' : ''}>${state.portraitBusy ? esc(state.portraitNote || 'Making picture…') : 'Make portrait'}</button>`
             : `<button class="btn btn-sm btn-primary" data-action="char-save" ${state.forgeText && !state.aiBusy ? '' : 'disabled'}>Save to library</button>`
         }
         <button class="btn btn-sm btn-ghost" data-action="forge-copy" ${state.forgeText ? '' : 'disabled'}>Copy all</button>
         <button class="btn btn-sm btn-ghost" data-action="forge-clear" ${state.forgeText ? '' : 'disabled'}>Clear</button>
       </div>
     </div>
+    ${
+      saved && saved.portrait
+        ? `<figure class="ai-portrait"><img src="${esc(saved.portrait)}" alt="Portrait of ${esc(saved.name)}" /></figure>`
+        : ''
+    }
     <div class="ai-sheet" id="forge-text">${state.forgeText ? aiFormat(state.forgeText) : '<p class="faint">Forging…</p>'}</div>
   </section>`;
+}
+
+// Make a portrait with AI Horde. The picture is saved on the server, so it
+// stays after a restart. The page asks for the job every two seconds.
+function setPortraitNote(text) {
+  state.portraitNote = text;
+  const button = document.querySelector('[data-action="char-portrait"]');
+  if (button) button.textContent = text;
+}
+
+// Make a portrait with AI Horde. The picture is saved on the server, so it
+// stays after a restart. A free Horde key can wait in the queue for a while,
+// so the button shows the wait and the page checks the job for up to 30 minutes.
+async function makePortrait() {
+  const saved = state.openCharacter;
+  if (!saved || state.portraitBusy) return;
+  state.portraitBusy = true;
+  state.portraitNote = 'Making picture…';
+  renderAiBody();
+  try {
+    const started = await api(`/characters/${saved.id}/portrait`, { method: 'POST' });
+    let result = null;
+    for (let i = 0; i < 600 && !result; i += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 3000));
+      const data = await api(`/characters/${saved.id}/portrait/${started.job}`);
+      if (data.done) result = data;
+      else if (data.wait) setPortraitNote(`In queue · about ${Math.max(1, Math.round(data.wait / 60))} min`);
+    }
+    if (!result) throw new Error('The picture is taking too long. Try again in a minute.');
+    if (state.openCharacter && state.openCharacter.id === saved.id) {
+      state.openCharacter.portrait = result.portrait;
+    }
+    const item = state.library.find((entry) => entry.id === saved.id);
+    if (item) item.portrait = result.portrait;
+    saveAiState();
+    toast(`Portrait of ${saved.name} is ready.`, 'success');
+  } catch (error) {
+    toast(error.message, 'error');
+  } finally {
+    state.portraitBusy = false;
+    state.portraitNote = '';
+    if (state.view === 'ai') renderAiBody();
+  }
 }
 
 function attachForge() {
@@ -4497,10 +4629,11 @@ async function saveCharacter() {
       method: 'POST',
       body: { name: defaultCharacterName(), body: state.forgeText, brief: state.forgeBrief },
     });
-    state.openCharacter = { id: data.character.id, name: data.character.name };
+    state.openCharacter = { id: data.character.id, name: data.character.name, portrait: data.character.portrait || '' };
     state.library.unshift({
       id: data.character.id,
       name: data.character.name,
+      portrait: data.character.portrait || '',
       createdAt: data.character.createdAt,
       updatedAt: data.character.updatedAt,
     });
@@ -4517,7 +4650,13 @@ async function openCharacter(id) {
     const data = await api(`/characters/${id}`);
     state.forgeText = data.character.body;
     state.forgeBrief = data.character.brief || state.forgeBrief;
-    state.openCharacter = { id: data.character.id, name: data.character.name };
+    state.openCharacter = {
+      id: data.character.id,
+      name: data.character.name,
+      portrait: data.character.portrait || '',
+    };
+    const item = state.library.find((entry) => entry.id === data.character.id);
+    if (item) item.portrait = data.character.portrait || '';
     saveAiState();
     renderAiBody();
     const out = $('.ai-output');
@@ -5841,6 +5980,11 @@ document.addEventListener('click', async (event) => {
 
   if (action === 'char-open') {
     openCharacter(Number(actionButton.dataset.id));
+    return;
+  }
+
+  if (action === 'char-portrait') {
+    makePortrait();
     return;
   }
 

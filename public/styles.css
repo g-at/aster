@@ -3745,6 +3745,13 @@ body[data-site-background="rose"] {
   margin-bottom: 0;
 }
 
+.ai-pic {
+  display: block;
+  max-width: min(100%, 360px);
+  height: auto;
+  border-radius: 10px;
+}
+
 .ai-bubble ul,
 .ai-bubble ol {
   margin: 4px 0 8px;
@@ -3827,6 +3834,7 @@ body[data-site-background="rose"] {
 
 .ai-composer {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
   align-items: flex-end;
   border-top: 1px solid var(--line);
@@ -3937,6 +3945,19 @@ body[data-site-background="rose"] {
   padding-bottom: 10px;
   margin-bottom: 10px;
   border-bottom: 1px solid var(--line);
+}
+
+.ai-portrait {
+  margin: 0 0 12px;
+  max-width: 260px;
+}
+
+.ai-portrait img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 12px;
+  border: 1px solid var(--line);
 }
 
 .ai-sheet {

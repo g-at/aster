@@ -1,4 +1,5 @@
 const express = require('express');
+const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const logger = require('./logger');
@@ -7,6 +8,7 @@ const { readChatImage, dmStreak, addScore } = require('./chat-extras');
 
 const {
   db,
+  dataDir,
   BANNERS,
   BANNER_BY_SLUG,
   PACKS,
@@ -2833,12 +2835,63 @@ const CUSTOM_MODELS = parseModels(process.env.AI_MODELS);
 const AI_MODELS = CUSTOM_MODELS.length ? CUSTOM_MODELS : AI_PRESET.models;
 const AI_DEFAULT_MODEL =
   process.env.AI_MODEL || process.env.FIREWORKS_MODEL || (AI_MODELS[0] ? AI_MODELS[0].id : '');
-// The character chat can use its own service, for example an uncensored
-// roleplay model. Left blank, it uses the service above.
-const CHARACTER_BASE = (process.env.CHARACTER_AI_BASE_URL || '').replace(/\/+$/, '');
+// The character chat runs on AI Horde by itself. Horde is a free network of
+// volunteer workers with an OpenAI-compatible chat front. No key is needed,
+// but a named Horde key (CHARACTER_AI_KEY) gets a better place in the queue.
+// CHARACTER_AI_BASE_URL and CHARACTER_AI_MODEL can point it at another service.
+const HORDE_BASE = 'https://oai.aihorde.net/v1';
+const HORDE_ANON_KEY = '0000000000';
+const CHARACTER_BASE = (process.env.CHARACTER_AI_BASE_URL || HORDE_BASE).replace(/\/+$/, '');
+const CHARACTER_IS_HORDE = /aihorde\.net/i.test(CHARACTER_BASE);
 const CHARACTER_MODEL_ID = process.env.CHARACTER_AI_MODEL || '';
-const CHARACTER_KEY = process.env.CHARACTER_AI_KEY || '';
-const CHARACTER_READY = Boolean(CHARACTER_BASE && CHARACTER_MODEL_ID && CHARACTER_KEY);
+const CHARACTER_KEY = process.env.CHARACTER_AI_KEY || (CHARACTER_IS_HORDE ? HORDE_ANON_KEY : '');
+const CHARACTER_READY = Boolean(CHARACTER_BASE && (CHARACTER_MODEL_ID || CHARACTER_IS_HORDE) && CHARACTER_KEY);
+
+const CHARACTER_BUSY = 'The character service is busy right now. Try again in a minute.';
+const CHARACTER_DOWN = 'Could not reach the character service. Try again in a minute.';
+const CHARACTER_NO_MODEL = 'No character model is online right now. Try again in a minute.';
+
+// AI Horde workers come and go. Read the live list from the chat front and use
+// an online model with the shortest queue. The list is kept for a minute so a
+// chat does not ask Horde for it on every message.
+const HORDE_MODEL_TTL = 60_000;
+const HORDE_WAIT_MS = 90_000;
+let hordeModelsCache = { at: 0, list: [] };
+
+async function hordeModels(refresh) {
+  if (!refresh && Date.now() - hordeModelsCache.at < HORDE_MODEL_TTL) return hordeModelsCache.list;
+  try {
+    const response = await fetch(`${CHARACTER_BASE}/models`, {
+      headers: { Authorization: `Bearer ${CHARACTER_KEY}` },
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!response.ok) throw new Error(`answered ${response.status}`);
+    const data = await response.json();
+    const list = (Array.isArray(data.data) ? data.data : [])
+      .filter((model) => model && typeof model.id === 'string' && model.x_horde && model.x_horde.workers > 0)
+      .map((model) => ({
+        id: model.id,
+        workers: Number(model.x_horde.workers) || 0,
+        queued: Number(model.x_horde.queued) || 0,
+      }));
+    hordeModelsCache = { at: Date.now(), list };
+    return list;
+  } catch (error) {
+    console.error('horde models:', error.message);
+    return hordeModelsCache.list;
+  }
+}
+
+async function hordeModel() {
+  const list = await hordeModels(false);
+  if (!list.length) return '';
+  const wanted = list.find((model) => model.id === CHARACTER_MODEL_ID);
+  if (wanted) return wanted.id;
+  const best = [...list].sort(
+    (a, b) => a.queued - b.queued || b.workers - a.workers || a.id.localeCompare(b.id)
+  )[0];
+  return best.id;
+}
 
 const AI_MAX_HISTORY = 40;
 const AI_MAX_CHARS = 8000;
@@ -3008,6 +3061,7 @@ app.get('/api/ai/status', requireAuth, (req, res) => {
   const ready = Boolean(aiKey());
   res.json({
     ready,
+    characterReady: CHARACTER_READY,
     models: ready ? AI_MODELS : [],
     defaultModel: ready ? AI_DEFAULT_MODEL : null,
   });
@@ -3017,9 +3071,6 @@ app.get('/api/ai/status', requireAuth, (req, res) => {
 // the model once, and pass its text back as it arrives.
 app.post('/api/ai/stream', requireAuth, async (req, res) => {
   const apiKey = aiKey();
-  if (!apiKey) return aiError(res, 503, AI_NO_KEY);
-  if (!AI_DEFAULT_MODEL) return aiError(res, 503, AI_NO_MODEL);
-
   const body = req.body || {};
   const forge = body.kind === 'character';
   const history = cleanMessages(body.messages);
@@ -3027,7 +3078,8 @@ app.post('/api/ai/stream', requireAuth, async (req, res) => {
 
   let system = ASSISTANT_SYSTEM;
   let asCharacter = false;
-  // The character chat may use its own service; the assistant and forge never do.
+  // Character chat runs on its own service (AI Horde by default); the
+  // assistant and the forge use the default service and its key.
   if (!forge && body.characterId) {
     const id = Number(body.characterId);
     const row = Number.isInteger(id)
@@ -3038,6 +3090,12 @@ app.post('/api/ai/stream', requireAuth, async (req, res) => {
     asCharacter = true;
   }
 
+  const ownService = asCharacter && CHARACTER_READY;
+  if (!ownService) {
+    if (!apiKey) return aiError(res, 503, AI_NO_KEY);
+    if (!AI_DEFAULT_MODEL) return aiError(res, 503, AI_NO_MODEL);
+  }
+
   const messages = forge
     ? [
         { role: 'system', content: FORGE_SYSTEM },
@@ -3045,9 +3103,19 @@ app.post('/api/ai/stream', requireAuth, async (req, res) => {
       ]
     : [{ role: 'system', content: system }, ...history];
 
-  const ownService = asCharacter && CHARACTER_READY;
-  const base = ownService ? CHARACTER_BASE : AI_BASE;
-  const key = ownService ? CHARACTER_KEY : apiKey;
+  let base = AI_BASE;
+  let key = apiKey;
+  let model = modelId(body.model);
+  if (ownService) {
+    base = CHARACTER_BASE;
+    key = CHARACTER_KEY;
+    if (CHARACTER_IS_HORDE) {
+      model = await hordeModel();
+      if (!model) return aiError(res, 503, CHARACTER_NO_MODEL);
+    } else {
+      model = CHARACTER_MODEL_ID;
+    }
+  }
   // No secrets here, only which service answered.
   console.log('ai request', ownService ? 'character-service' : 'default-service', asCharacter ? 'character' : forge ? 'forge' : 'assistant');
 
@@ -3055,9 +3123,13 @@ app.post('/api/ai/stream', requireAuth, async (req, res) => {
   try {
     upstream = await fetch(`${base}/chat/completions`, {
       method: 'POST',
-      headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
+      headers: {
+        Authorization: `Bearer ${key}`,
+        'Content-Type': 'application/json',
+        ...(ownService && CHARACTER_IS_HORDE ? { 'Client-Agent': 'aster:1.0:local' } : {}),
+      },
       body: JSON.stringify({
-        model: ownService ? CHARACTER_MODEL_ID : modelId(body.model),
+        model,
         messages,
         stream: true,
         temperature: forge ? 0.95 : asCharacter ? 0.9 : 0.7,
@@ -3066,14 +3138,24 @@ app.post('/api/ai/stream', requireAuth, async (req, res) => {
         // Only the built-in service takes this field.
         ...(asCharacter && !ownService ? { reasoning_effort: 'low' } : {}),
       }),
+      // Horde can hold a request in its queue. Do not wait forever.
+      ...(ownService && CHARACTER_IS_HORDE ? { signal: AbortSignal.timeout(HORDE_WAIT_MS) } : {}),
     });
   } catch {
-    return aiError(res, 502, 'Could not reach the model service. Try again.');
+    return aiError(
+      res,
+      ownService ? 503 : 502,
+      ownService ? CHARACTER_DOWN : 'Could not reach the model service. Try again.'
+    );
   }
 
   if (!upstream.ok) {
     const detail = (await upstream.text().catch(() => '')).slice(0, 200);
     console.error('ai upstream', upstream.status, detail);
+    if (ownService && CHARACTER_IS_HORDE) {
+      const busy = upstream.status === 429 || upstream.status === 503 || upstream.status === 504;
+      return aiError(res, busy ? 503 : 502, busy ? CHARACTER_BUSY : CHARACTER_DOWN);
+    }
     return aiError(res, 502, `The model service answered ${upstream.status}. ${detail}`.trim());
   }
 
@@ -3101,7 +3183,10 @@ app.post('/api/ai/stream', requireAuth, async (req, res) => {
       }
     }
   } catch {
-    if (!res.destroyed) res.write(`data: ${JSON.stringify({ error: 'The stream stopped early. Try again.' })}\n\n`);
+    if (!res.destroyed) {
+      const message = ownService && CHARACTER_IS_HORDE ? CHARACTER_BUSY : 'The stream stopped early. Try again.';
+      res.write(`data: ${JSON.stringify({ error: message })}\n\n`);
+    }
   }
   res.end();
 });
@@ -3113,6 +3198,16 @@ app.post('/api/ai/stream', requireAuth, async (req, res) => {
 const CHARACTER_NAME_MAX = 80;
 const CHARACTER_BODY_MAX = 20000;
 const CHARACTER_BRIEF_MAX = 8000;
+
+// Character portraits live on the data disk, next to the database, so they stay
+// after a restart. The file name is random, so the picture address is private.
+const portraitsDir = path.join(dataDir, 'portraits');
+fs.mkdirSync(portraitsDir, { recursive: true });
+app.use('/portraits', express.static(portraitsDir, { maxAge: '30d', immutable: true }));
+
+function portraitUrl(name) {
+  return name ? `/portraits/${name}` : '';
+}
 
 function characterName(value) {
   return typeof value === 'string' ? value.trim().slice(0, CHARACTER_NAME_MAX) : '';
@@ -3136,6 +3231,7 @@ function characterJson(row) {
     name: row.name,
     body: row.body,
     brief,
+    portrait: portraitUrl(row.portrait),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -3156,12 +3252,13 @@ function ownCharacter(req, res) {
 
 app.get('/api/characters', requireAuth, (req, res) => {
   const rows = db
-    .prepare('SELECT id, name, created_at, updated_at FROM characters WHERE user_id = ? ORDER BY id DESC')
+    .prepare('SELECT id, name, portrait, created_at, updated_at FROM characters WHERE user_id = ? ORDER BY id DESC')
     .all(req.user.id);
   res.json({
     characters: rows.map((row) => ({
       id: row.id,
       name: row.name,
+      portrait: portraitUrl(row.portrait),
       createdAt: row.created_at,
       updatedAt: row.updated_at,
     })),
@@ -3206,7 +3303,325 @@ app.delete('/api/characters/:id', requireAuth, (req, res) => {
   const row = ownCharacter(req, res);
   if (!row) return;
   db.prepare('DELETE FROM characters WHERE id = ?').run(row.id);
+  if (row.portrait) fs.rm(path.join(portraitsDir, path.basename(row.portrait)), { force: true }, () => {});
   res.json({ ok: true, id: row.id });
+});
+
+// ---------------------------------------------------------------------------
+// character portraits — AI Horde image generation
+// ---------------------------------------------------------------------------
+
+// Horde generates pictures as a queued job: start one, then check it until it
+// is done. The picture is saved on the data disk and its file name goes in the
+// character row. CHARACTER_AI_KEY is the Horde key; without it, the anonymous
+// key is used.
+const HORDE_API = 'https://aihorde.net/api/v2';
+const HORDE_CLIENT = 'aster:1.0:local';
+// Well-liked general models for people and portraits. The online one with the
+// shortest queue gets the job.
+const HORDE_IMAGE_PREFERRED = [
+  'Realistic Vision',
+  "ICBINP - I Can't Believe It's Not Photography",
+  'CyberRealistic Pony',
+  'Deliberate',
+  'AlbedoBase XL 3.1',
+  'stable_diffusion',
+  'MeinaMix',
+  'Rev Animated',
+  'Analog Madness',
+  'Anything v3',
+];
+const HORDE_IMAGE_TTL = 60_000;
+// A free Horde key can wait a long time in the picture queue, so a job stays
+// alive for 30 minutes. Horde also keeps its own jobs for about 20 minutes.
+const PORTRAIT_WAIT_MS = 30 * 60_000;
+const PORTRAIT_BUSY = 'The picture service is busy right now. Try again in a minute.';
+const PORTRAIT_DOWN = 'Could not reach the picture service. Try again in a minute.';
+const PORTRAIT_NO_MODEL = 'No picture model is online right now. Try again in a minute.';
+const PORTRAIT_FAILED = 'The picture did not finish. Try again in a minute.';
+const portraitJobs = new Map();
+let hordeImageCache = { at: 0, list: [] };
+
+function hordeKey() {
+  return process.env.CHARACTER_AI_KEY || HORDE_ANON_KEY;
+}
+
+async function hordeImageModels() {
+  if (Date.now() - hordeImageCache.at < HORDE_IMAGE_TTL) return hordeImageCache.list;
+  try {
+    const response = await fetch(`${HORDE_API}/status/models?type=image`, {
+      headers: { 'Client-Agent': HORDE_CLIENT },
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!response.ok) throw new Error(`answered ${response.status}`);
+    const data = await response.json();
+    const list = (Array.isArray(data) ? data : [])
+      .filter((model) => model && typeof model.name === 'string' && model.count > 0)
+      .map((model) => ({
+        name: model.name,
+        count: Number(model.count) || 0,
+        jobs: Number(model.jobs) || 0,
+        eta: Number(model.eta) || 0,
+      }));
+    hordeImageCache = { at: Date.now(), list };
+    return list;
+  } catch (error) {
+    console.error('horde image models:', error.message);
+    return hordeImageCache.list;
+  }
+}
+
+// Use the preferred model with the shortest queue; if none is online, use the
+// online model with the shortest queue.
+async function hordeImageModel() {
+  const list = await hordeImageModels();
+  const preferred = HORDE_IMAGE_PREFERRED.map((name) => list.find((model) => model.name === name)).filter(Boolean);
+  const pool = preferred.length ? preferred : list;
+  const best = [...pool].sort((a, b) => a.eta - b.eta || a.jobs - b.jobs || b.count - a.count)[0];
+  return best ? best.name : '';
+}
+
+// A short picture prompt from the saved sheet: the name and the sheet text,
+// cut before the system prompt and the code block.
+function portraitPrompt(row) {
+  let sheet = String(row.body || '').replace(/```[\s\S]*?```/g, ' ');
+  const at = sheet.search(/^#{1,4}\s*System prompt\b/im);
+  if (at >= 0) sheet = sheet.slice(0, at);
+  const text = sheet
+    .replace(/^#{1,4}.*$/gm, ' ')
+    .replace(/[*_`>#]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 800);
+  const who =
+    String(row.name || 'the character').replace(/[*_`]/g, '').trim().slice(0, 60) || 'the character';
+  return `Portrait of ${who}. ${text}. Head and shoulders, face clearly visible, looking at the viewer, detailed digital painting, dramatic lighting, rich colours.`.slice(
+    0,
+    1400
+  );
+}
+
+function imageExt(buffer) {
+  if (buffer.length > 8 && buffer[0] === 0x89 && buffer[1] === 0x50 && buffer[2] === 0x4e && buffer[3] === 0x47) return 'png';
+  if (buffer.length > 3 && buffer[0] === 0xff && buffer[1] === 0xd8) return 'jpg';
+  if (
+    buffer.length > 12 &&
+    buffer.subarray(0, 4).toString('ascii') === 'RIFF' &&
+    buffer.subarray(8, 12).toString('ascii') === 'WEBP'
+  ) {
+    return 'webp';
+  }
+  return '';
+}
+
+// Start a picture job with AI Horde. Gives { id } or { status, error }.
+async function hordePictureStart(prompt) {
+  const model = await hordeImageModel();
+  if (!model) return { status: 503, error: PORTRAIT_NO_MODEL };
+
+  let horde;
+  let data = {};
+  try {
+    horde = await fetch(`${HORDE_API}/generate/async`, {
+      method: 'POST',
+      headers: { apikey: hordeKey(), 'Client-Agent': HORDE_CLIENT, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        prompt,
+        params: { sampler_name: 'k_euler', cfg_scale: 7, steps: 25, width: 512, height: 512, n: 1 },
+        models: [model],
+      }),
+      signal: AbortSignal.timeout(20_000),
+    });
+    data = await horde.json().catch(() => ({}));
+  } catch {
+    return { status: 503, error: PORTRAIT_DOWN };
+  }
+  if (!horde.ok || !data.id) {
+    console.error('horde picture start', horde.status, JSON.stringify(data).slice(0, 200));
+    const busy = horde.status === 429 || horde.status === 503 || horde.status === 504;
+    return { status: busy ? 503 : 502, error: busy ? PORTRAIT_BUSY : PORTRAIT_DOWN };
+  }
+  return { id: data.id };
+}
+
+// Check a picture job. Gives { done: false, queue, wait }, { done: true, image, ext }
+// or { status, error }.
+async function hordePicturePoll(hordeId) {
+  const head = { apikey: hordeKey(), 'Client-Agent': HORDE_CLIENT };
+
+  let check;
+  try {
+    const response = await fetch(`${HORDE_API}/generate/check/${hordeId}`, {
+      headers: head,
+      signal: AbortSignal.timeout(15_000),
+    });
+    if (response.status === 404) return { status: 404, error: 'That picture job has gone. Start a new one.' };
+    if (!response.ok) throw new Error(`answered ${response.status}`);
+    check = await response.json();
+  } catch (error) {
+    console.error('horde picture check:', error.message);
+    return { status: 503, error: PORTRAIT_DOWN };
+  }
+  if (!check.finished) {
+    return { done: false, queue: Number(check.queue_position) || 0, wait: Number(check.wait_time) || 0 };
+  }
+
+  let status;
+  try {
+    const response = await fetch(`${HORDE_API}/generate/status/${hordeId}`, {
+      headers: head,
+      signal: AbortSignal.timeout(30_000),
+    });
+    if (!response.ok) throw new Error(`answered ${response.status}`);
+    status = await response.json();
+  } catch (error) {
+    console.error('horde picture status:', error.message);
+    return { status: 503, error: PORTRAIT_DOWN };
+  }
+
+  const generation = !status.faulted && Array.isArray(status.generations) ? status.generations[0] : null;
+  const raw = generation && typeof generation.img === 'string' ? generation.img.replace(/^data:[^,]*,/, '') : '';
+  const image = raw ? Buffer.from(raw, 'base64') : null;
+  const ext = image ? imageExt(image) : '';
+  if (!image || !ext || image.length > 12 * 1024 * 1024) {
+    console.error('horde picture failed', status.faulted, raw.length, ext);
+    return { status: 502, error: PORTRAIT_FAILED };
+  }
+  return { done: true, image, ext };
+}
+
+// End a picture job that waited too long: cancel it at Horde and forget it.
+function cancelHordePicture(hordeId) {
+  fetch(`${HORDE_API}/generate/status/${hordeId}`, {
+    method: 'DELETE',
+    headers: { apikey: hordeKey(), 'Client-Agent': HORDE_CLIENT },
+  }).catch(() => {});
+}
+
+function savePicture(dir, prefix, image, ext) {
+  const file = `${prefix}-${crypto.randomBytes(8).toString('hex')}.${ext}`;
+  fs.writeFileSync(path.join(dir, file), image);
+  return file;
+}
+
+app.post('/api/characters/:id/portrait', requireAuth, async (req, res) => {
+  const row = ownCharacter(req, res);
+  if (!row) return;
+  for (const [key, job] of portraitJobs) if (Date.now() - job.at > PORTRAIT_WAIT_MS) portraitJobs.delete(key);
+
+  const started = await hordePictureStart(portraitPrompt(row));
+  if (!started.id) return res.status(started.status).json({ error: started.error });
+
+  const job = crypto.randomUUID();
+  portraitJobs.set(job, { hordeId: started.id, userId: req.user.id, characterId: row.id, at: Date.now() });
+  res.status(202).json({ job });
+});
+
+app.get('/api/characters/:id/portrait/:job', requireAuth, async (req, res) => {
+  const row = ownCharacter(req, res);
+  if (!row) return;
+  const job = portraitJobs.get(req.params.job);
+  if (!job || job.userId !== req.user.id || job.characterId !== row.id) {
+    return res.status(404).json({ error: 'That picture job has gone. Start a new one.' });
+  }
+  if (Date.now() - job.at > PORTRAIT_WAIT_MS) {
+    portraitJobs.delete(req.params.job);
+    cancelHordePicture(job.hordeId);
+    return res.status(504).json({ error: 'The picture is taking too long. Try again in a minute.' });
+  }
+
+  const result = await hordePicturePoll(job.hordeId);
+  if (result.done === false) return res.json(result);
+  if (!result.done) {
+    if (result.status === 404) portraitJobs.delete(req.params.job);
+    return res.status(result.status).json({ error: result.error });
+  }
+  portraitJobs.delete(req.params.job);
+
+  let file;
+  try {
+    file = savePicture(portraitsDir, `char-${row.id}`, result.image, result.ext);
+  } catch (error) {
+    console.error('portrait save:', error.message);
+    return res.status(500).json({ error: 'Could not save the picture. Try again.' });
+  }
+  db.prepare('UPDATE characters SET portrait = ? WHERE id = ?').run(file, row.id);
+  if (row.portrait && row.portrait !== file) {
+    fs.rm(path.join(portraitsDir, path.basename(row.portrait)), { force: true }, () => {});
+  }
+  res.json({ done: true, portrait: portraitUrl(file) });
+});
+
+// ---------------------------------------------------------------------------
+// pictures in the AI chat — AI Horde image generation
+// ---------------------------------------------------------------------------
+
+// A chat picture is saved on the data disk too, with a random file name.
+const picturesDir = path.join(dataDir, 'pictures');
+fs.mkdirSync(picturesDir, { recursive: true });
+app.use('/pictures', express.static(picturesDir, { maxAge: '30d', immutable: true }));
+const pictureJobs = new Map();
+
+// The typed words are the picture. In a character chat, the character's look
+// and name join the prompt so the picture fits the scene.
+function chatPicturePrompt(text, row) {
+  const want = String(text || '').trim().slice(0, 800);
+  if (!row) return want;
+  let sheet = String(row.body || '').replace(/```[\s\S]*?```/g, ' ');
+  const at = sheet.search(/^#{1,4}\s*System prompt\b/im);
+  if (at >= 0) sheet = sheet.slice(0, at);
+  const look = sheet.replace(/^#{1,4}.*$/gm, ' ').replace(/[*_`>#]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 500);
+  return `Scene with ${row.name}. ${want}. ${look}. Detailed digital painting, dramatic lighting, rich colours.`.slice(0, 1400);
+}
+
+app.post('/api/ai/picture', requireAuth, async (req, res) => {
+  const body = req.body || {};
+  const prompt = typeof body.prompt === 'string' ? body.prompt.trim().slice(0, 1000) : '';
+  if (!prompt) return aiError(res, 400, 'Write what the picture should show first.');
+
+  let row = null;
+  if (body.characterId) {
+    const id = Number(body.characterId);
+    row = Number.isInteger(id)
+      ? db.prepare('SELECT * FROM characters WHERE id = ? AND user_id = ?').get(id, req.user.id)
+      : null;
+    if (!row) return aiError(res, 404, 'That character is not in your library.');
+  }
+  for (const [key, job] of pictureJobs) if (Date.now() - job.at > PORTRAIT_WAIT_MS) pictureJobs.delete(key);
+
+  const started = await hordePictureStart(chatPicturePrompt(prompt, row));
+  if (!started.id) return aiError(res, started.status, started.error);
+
+  const job = crypto.randomUUID();
+  pictureJobs.set(job, { hordeId: started.id, userId: req.user.id, at: Date.now() });
+  res.status(202).json({ job });
+});
+
+app.get('/api/ai/picture/:job', requireAuth, async (req, res) => {
+  const job = pictureJobs.get(req.params.job);
+  if (!job || job.userId !== req.user.id) return aiError(res, 404, 'That picture job has gone. Start a new one.');
+  if (Date.now() - job.at > PORTRAIT_WAIT_MS) {
+    pictureJobs.delete(req.params.job);
+    cancelHordePicture(job.hordeId);
+    return aiError(res, 504, 'The picture is taking too long. Try again in a minute.');
+  }
+
+  const result = await hordePicturePoll(job.hordeId);
+  if (result.done === false) return res.json(result);
+  if (!result.done) {
+    if (result.status === 404) pictureJobs.delete(req.params.job);
+    return aiError(res, result.status, result.error);
+  }
+  pictureJobs.delete(req.params.job);
+
+  let file;
+  try {
+    file = savePicture(picturesDir, 'chat', result.image, result.ext);
+  } catch (error) {
+    console.error('chat picture save:', error.message);
+    return aiError(res, 500, 'Could not save the picture. Try again.');
+  }
+  res.json({ done: true, picture: `/pictures/${file}` });
 });
 
 // ---------------------------------------------------------------------------

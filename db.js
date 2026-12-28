@@ -663,6 +663,7 @@ db.exec(`
     name TEXT NOT NULL,
     brief TEXT,
     body TEXT NOT NULL,
+    portrait TEXT NOT NULL DEFAULT '',
     created_at INTEGER NOT NULL,
     updated_at INTEGER NOT NULL
   );
@@ -881,6 +882,12 @@ if (!groupMessageColumns.some((column) => column.name === 'image')) {
   db.exec("ALTER TABLE group_messages ADD COLUMN image TEXT NOT NULL DEFAULT ''");
 }
 
+// The portrait file name for a saved character. An empty string means none.
+const characterColumns = db.prepare('PRAGMA table_info(characters)').all();
+if (!characterColumns.some((column) => column.name === 'portrait')) {
+  db.exec("ALTER TABLE characters ADD COLUMN portrait TEXT NOT NULL DEFAULT ''");
+}
+
 function rankOf(role) {
   return RANKS[role] ?? -1;
 }
@@ -1031,6 +1038,7 @@ seed();
 
 module.exports = {
   db,
+  dataDir,
   PACKS,
   BANNERS,
   BANNER_BY_SLUG,
