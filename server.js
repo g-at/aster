@@ -3628,23 +3628,37 @@ app.get('/api/ai/picture/:job', requireAuth, async (req, res) => {
 // errors
 // ---------------------------------------------------------------------------
 
-// Where the data lives and whether that folder is a mounted volume. A folder
-// inside the container is lost on the next deploy; a volume keeps the data.
-function storageInfo() {
-  let separateDisk = false;
-  let writable = false;
+// Is this folder a mount point of its own? A hosted volume is mounted at its
+// folder, so it shows up in the mount table. A plain folder is inside the
+// container and is lost on the next deploy.
+function isMountedFolder(folder) {
   try {
-    separateDisk = fs.statSync(dataDir).dev !== fs.statSync('/').dev;
+    const table = fs.readFileSync('/proc/self/mountinfo', 'utf8');
+    const want = folder.replace(/\\/g, '\\\\').replace(/ /g, '\\040');
+    return table.split('\n').some((line) => line.split(' ')[4] === want);
   } catch {
-    separateDisk = false;
+    return false;
   }
+}
+
+// Where the data lives and whether that folder is a mounted volume.
+function storageInfo() {
+  let writable = false;
+  let separateMount = false;
   try {
     fs.accessSync(dataDir, fs.constants.W_OK);
     writable = true;
   } catch {
     writable = false;
   }
-  return { folder: dataDir, separateDisk, writable };
+  separateMount = isMountedFolder(dataDir);
+  let deviceDiffers = false;
+  try {
+    deviceDiffers = fs.statSync(dataDir).dev !== fs.statSync('/').dev;
+  } catch {
+    deviceDiffers = false;
+  }
+  return { folder: dataDir, separateDisk: separateMount || deviceDiffers, writable };
 }
 
 app.get('/api/storage', (req, res) => {
