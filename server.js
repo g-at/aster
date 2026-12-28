@@ -1550,8 +1550,8 @@ function casinoDayKey(now) {
 }
 
 function settleCasinoPrizes(now = Date.now()) {
-  // The last day that has fully ended.
-  const day = casinoDayKey(now - 1);
+  // The last day that has fully ended. Today's board waits for midnight UTC.
+  const day = casinoDayKey(now - CASINO_DAY);
   if (db.prepare('SELECT 1 FROM casino_prize_days WHERE day = ?').get(day)) return;
   const leaders = casinoLeaders().slice(0, CASINO_PRIZES.length);
   const paidAt = Date.now();
