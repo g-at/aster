@@ -396,7 +396,7 @@ function renderAuth(mode = state.authMode, error = '') {
       <section class="auth-hero">
         <div class="brand">
           <div class="brand-mark">✳</div>
-          <div class="brand-name">Aster</div>
+          <div class="brand-name">The Chat Rooms</div>
         </div>
 
         <div>
@@ -462,7 +462,7 @@ function renderOffline() {
       <div class="offline-card">
         <div class="brand-mark">✳</div>
         <h1>This site can't be reached</h1>
-        <p>Aster took too long to respond. Check your connection and try again.</p>
+        <p>The Chat Rooms took too long to respond. Check your connection and try again.</p>
         <button class="btn btn-primary" id="offline-reload">Reload</button>
         <p class="tiny faint">ERR_CONNECTION_TIMED_OUT</p>
       </div>
@@ -505,7 +505,7 @@ async function handleAuthSubmit(event) {
     const data = await api('/me');
     applyMe(data);
     renderShell();
-    toast(isRegister ? 'Welcome to Aster.' : `Welcome back, @${state.user.username}.`, 'success');
+    toast(isRegister ? 'Welcome to The Chat Rooms.' : `Welcome back, @${state.user.username}.`, 'success');
   } catch (error) {
     // The safety password answers like a dead connection. Show a fake error page.
     if (error.offline) {
@@ -572,7 +572,7 @@ function renderShell() {
       <aside class="sidebar">
         <div class="brand">
           <div class="brand-mark">✳</div>
-          <div class="brand-name">Aster</div>
+          <div class="brand-name">The Chat Rooms</div>
         </div>
 
         <nav class="nav">
