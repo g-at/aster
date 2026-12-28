@@ -38,6 +38,8 @@ app.disable('x-powered-by');
 // Pictures arrive as text, so the body limit is a little higher.
 app.use(express.json({ limit: '2mb' }));
 app.use(express.static(path.join(__dirname, 'public')));
+// The chat-only version of the site, on the same accounts and messages.
+app.use('/chat', express.static(path.join(__dirname, 'chat-app', 'public')));
 
 // Browser telemetry settings. The public key only sends telemetry, so the page
 // may hold it; the server key stays in the environment.

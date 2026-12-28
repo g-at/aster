@@ -526,7 +526,9 @@ async function handleAuthSubmit(event) {
 function applyMe(data) {
   state.user = data.user;
   state.announcement = data.announcement;
-  state.channels = data.channels && data.channels.length ? data.channels : FALLBACK_CHANNELS;
+  // The full site's server also lists its trading channel; this version has none.
+  const listed = (data.channels || []).filter((channel) => channel.slug !== 'banner-trade');
+  state.channels = listed.length ? listed : FALLBACK_CHANNELS;
   applySiteBackground();
 }
 
