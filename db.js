@@ -487,18 +487,18 @@ const CREATOR_BANNER = {
 const BANNERS = [...PACKS.flatMap((pack) => pack.banners), ...SECRET_BANNERS, GODLY_BANNER, CREATOR_BANNER];
 const BANNER_BY_SLUG = Object.fromEntries(BANNERS.map((banner) => [banner.slug, banner]));
 
-// Holds only the secret cards, each with the same chance. It sits outside PACKS,
+// Holds only the secret cards and the Godly card, each with the same chance. It sits outside PACKS,
 // so it adds no new set to the collection pages.
 const SECRETS_PACK = {
   slug: 'secrets',
   name: 'Secrets',
   price: 100_000,
-  tagline: `Every pull is one of the ${SECRET_BANNERS.length} secret banners.`,
+  tagline: `Every pull is one of the ${SECRET_BANNERS.length} secret banners or the Godly banner.`,
   gradient: 'linear-gradient(135deg, #12031f, #6d28d9 55%, #c084fc)',
-  banners: SECRET_BANNERS,
-  weights: { secret: 1 },
+  banners: [...SECRET_BANNERS, GODLY_BANNER],
+  weights: { secret: 1, godly: 1 },
   secrets: [],
-  total: SECRET_BANNERS.length,
+  total: SECRET_BANNERS.length + 1,
   chase: { name: 'Any secret', rarity: 'secret' },
   legendaryOdds: 100,
 };
